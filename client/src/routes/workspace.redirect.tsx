@@ -12,7 +12,7 @@ const WorkspaceRedirect = () => {
   }
 
   if (!user) {
-    return <Navigate to="/" replace />;
+    return <Navigate to="/sign-in" replace />;
   }
 
   const workspaceId =

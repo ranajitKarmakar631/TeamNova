@@ -3,6 +3,7 @@ import {
   ChatPage,
   GoogleOAuthFailure,
   InviteUser,
+  LandingPage,
   MeetingsPage,
   Members,
   ProjectDetails,
@@ -19,6 +20,7 @@ import {
 
 export const authenticationRoutePaths = [
   { path: AUTH_ROUTES.SIGN_IN, element: <SignIn /> },
+  { path: "/login", element: <SignIn /> },
   { path: AUTH_ROUTES.SIGN_UP, element: <SignUp /> },
   { path: AUTH_ROUTES.GOOGLE_OAUTH_CALLBACK, element: <GoogleOAuthFailure /> },
 ];
@@ -40,5 +42,7 @@ export const protectedRoutePaths = [
 ];
 
 export const baseRoutePaths = [
+  { path: BASE_ROUTE.LANDING, element: <LandingPage /> },
+  { path: BASE_ROUTE.LANDING_ALT, element: <LandingPage /> },
   { path: BASE_ROUTE.INVITE_URL, element: <InviteUser /> },
 ];

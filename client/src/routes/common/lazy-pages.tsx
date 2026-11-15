@@ -1,5 +1,8 @@
 import { lazy } from "react";
 
+export const LandingPage = lazy(
+  () => import("@/components/landingPages")
+);
 export const GoogleOAuthFailure = lazy(
   () => import("@/page/auth/GoogleOAuthFailure")
 );
