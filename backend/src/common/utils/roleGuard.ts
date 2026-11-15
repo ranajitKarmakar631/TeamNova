@@ -1,4 +1,4 @@
-import { AllRoleType, PermissionType } from "../enums/association.enum";
+import { AllRoleType, PermissionType, WorkspaceRoles } from "../enums/association.enum";
 import { UnauthorizedException } from "./appError";
 import { RolePermissions } from "./role-permission";
 
@@ -6,7 +6,12 @@ export const roleGuard = (
   role: AllRoleType | string,
   requiredPermissions: PermissionType[]
 ) => {
-  const permissions = (RolePermissions as any)[role] || [];
+  const normalizedRole = role ? role.toString().trim().toUpperCase() : "";
+  const permissions =
+    (RolePermissions as any)[normalizedRole] ||
+    (RolePermissions as any)[role] ||
+    (normalizedRole === "MEMBER" ? RolePermissions[WorkspaceRoles.EMPLOYEE] : []) ||
+    [];
   const hasPermission = requiredPermissions.every((permission) =>
     permissions.includes(permission)
   );

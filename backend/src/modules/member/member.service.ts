@@ -77,7 +77,16 @@ export const getMemberRoleInWorkspace = async (
     );
   }
 
-  const roleName = (member.role as any)?.name;
+  const roleName =
+    (member.role as any)?.name ||
+    (typeof member.role === "string" ? member.role : undefined);
+
+  if (!roleName) {
+    throw new UnauthorizedException(
+      "You are not a member of this workspace",
+      ErrorCodeEnum.ACCESS_UNAUTHORIZED
+    );
+  }
 
   try {
     await redis.set(roleKey, roleName, "EX", REDIS_TTL.ROLE);

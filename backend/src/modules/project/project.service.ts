@@ -304,7 +304,7 @@ export const createProjectService = async (
   const populatedProject = await ProjectModel.findById(project._id)
     .populate("team", "_id name slug description status")
     .populate("teams", "_id name slug description status")
-    .populate("createdBy", "_id name profilePicture -password");
+    .populate("createdBy", "_id name profilePicture");
 
   return { project: populatedProject || project };
 };
@@ -383,7 +383,7 @@ export const getProjectsInWorkspaceService = async (
     .limit(pageSize)
     .populate("team", "_id name slug description status")
     .populate("teams", "_id name slug description status")
-    .populate("createdBy", "_id name profilePicture -password")
+    .populate("createdBy", "_id name profilePicture")
     .sort({ createdAt: -1 });
 
   const totalPages = Math.ceil(totalCount / pageSize);
@@ -405,7 +405,7 @@ export const getProjectByIdAndWorkspaceIdService = async (
   })
     .populate("team", "_id name slug description status")
     .populate("teams", "_id name slug description status")
-    .populate("createdBy", "_id name profilePicture -password");
+    .populate("createdBy", "_id name profilePicture");
 
   if (!project) {
     throw new NotFoundException(
@@ -475,7 +475,7 @@ export const getProjectsByTeamService = async (
     .limit(pageSize)
     .populate("team", "_id name slug description status")
     .populate("teams", "_id name slug description status")
-    .populate("createdBy", "_id name profilePicture -password")
+    .populate("createdBy", "_id name profilePicture")
     .sort({ createdAt: -1 });
 
   const totalPages = Math.ceil(totalCount / pageSize);

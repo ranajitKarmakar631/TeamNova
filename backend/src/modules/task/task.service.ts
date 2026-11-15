@@ -366,8 +366,8 @@ export const createTaskService = async (
 
   // Populate populatedTask
   await task.populate([
-    { path: "assignedTo", select: "_id name profilePicture email -password" },
-    { path: "reportedTo", select: "_id name profilePicture email -password" },
+    { path: "assignedTo", select: "_id name profilePicture email" },
+    { path: "reportedTo", select: "_id name profilePicture email" },
     { path: "project", select: "_id emoji name" },
     { path: "team", select: "_id name slug description status" },
   ]);
@@ -577,8 +577,8 @@ export const updateTaskService = async (
     updatePayload,
     { new: true }
   )
-    .populate("assignedTo", "_id name profilePicture email -password")
-    .populate("reportedTo", "_id name profilePicture email -password")
+    .populate("assignedTo", "_id name profilePicture email")
+    .populate("reportedTo", "_id name profilePicture email")
     .populate("project", "_id emoji name")
     .populate("team", "_id name slug description status");
 
@@ -745,8 +745,8 @@ export const getAllTasksService = async (
       .skip(skip)
       .limit(pageSize)
       .sort({ createdAt: -1 })
-      .populate("assignedTo", "_id name profilePicture email -password")
-      .populate("reportedTo", "_id name profilePicture email -password")
+      .populate("assignedTo", "_id name profilePicture email")
+      .populate("reportedTo", "_id name profilePicture email")
       .populate("project", "_id emoji name")
       .populate("team", "_id name slug description status"),
     TaskModel.countDocuments(query),
@@ -780,8 +780,8 @@ export const getTaskByIdService = async (
     workspace: workspaceId,
     project: projectId,
   })
-    .populate("assignedTo", "_id name profilePicture email -password")
-    .populate("reportedTo", "_id name profilePicture email -password")
+    .populate("assignedTo", "_id name profilePicture email")
+    .populate("reportedTo", "_id name profilePicture email")
     .populate("project", "_id emoji name")
     .populate("team", "_id name slug description status");
 

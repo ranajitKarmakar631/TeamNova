@@ -1,4 +1,4 @@
-import { createAsyncThunk, createSlice, PayloadAction } from "@reduxjs/toolkit";
+  import { createAsyncThunk, createSlice, PayloadAction } from "@reduxjs/toolkit";
 import { clearAppQueryCache } from "@/lib/query-client";
 import {
   getCurrentUserApi as getCurrentUserQueryFn,
@@ -19,7 +19,6 @@ import {
   AssociationRoleType,
   PermissionType,
   WorkspaceRolePermissions,
-  WorkspaceRoleType,
 } from "@/constant";
 
 export type PermissionScope =
@@ -70,8 +69,12 @@ export const calculateWorkspacePermissions = (
     if (member.role?.permissions && member.role.permissions.length > 0) {
       return [...member.role.permissions];
     }
-    const roleName = member.role?.name as WorkspaceRoleType;
-    const permissions = WorkspaceRolePermissions[roleName] || [];
+    const roleName = (member.role?.name || "").toString().trim().toUpperCase();
+    const permissions =
+      (WorkspaceRolePermissions as any)[roleName] ||
+      (WorkspaceRolePermissions as any)[member.role?.name] ||
+      (roleName === "MEMBER" ? WorkspaceRolePermissions.EMPLOYEE : []) ||
+      [];
     return [...permissions];
   }
   return [];

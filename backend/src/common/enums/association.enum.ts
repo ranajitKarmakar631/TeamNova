@@ -304,6 +304,9 @@ export const AssociationRolePermissions: Record<
   ],
 
   [AssociationRoles.MEMBER]: [
+    Permissions.WORKSPACE_READ,
+    Permissions.MEMBER_READ,
+
     Permissions.TEAM_READ,
 
     Permissions.PROJECT_READ,

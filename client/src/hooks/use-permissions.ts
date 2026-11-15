@@ -1,7 +1,6 @@
 import {
   PermissionType,
   WorkspaceRolePermissions,
-  WorkspaceRoleType,
 } from "@/constant";
 import { UserType } from "@/features/auth";
 import { WorkspaceWithMembersType } from "@/features/workspace";
@@ -23,11 +22,16 @@ const usePermissions = (
     });
 
     if (member) {
-      const rolePermissions =
-        member.role?.permissions && member.role.permissions.length > 0
-          ? member.role.permissions
-          : WorkspaceRolePermissions[member.role?.name as WorkspaceRoleType] || [];
-      return rolePermissions;
+      if (member.role?.permissions && member.role.permissions.length > 0) {
+        return member.role.permissions;
+      }
+      const roleName = (member.role?.name || "").toString().trim().toUpperCase();
+      const fallbackPermissions =
+        (WorkspaceRolePermissions as any)[roleName] ||
+        (WorkspaceRolePermissions as any)[member.role?.name] ||
+        (roleName === "MEMBER" ? WorkspaceRolePermissions.EMPLOYEE : []) ||
+        [];
+      return fallbackPermissions;
     }
 
     return [];

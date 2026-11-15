@@ -115,7 +115,7 @@ export type PermissionType =
   (typeof Permissions)[keyof typeof Permissions];
 
 export const WorkspaceRolePermissions: Record<
-  WorkspaceRoleType,
+  WorkspaceRoleType | "MEMBER",
   readonly PermissionType[]
 > = {
   [WorkspaceRoles.OWNER]: [
@@ -251,6 +251,19 @@ export const WorkspaceRolePermissions: Record<
     Permissions.MEETING_CREATE_CUSTOM,
     Permissions.MEETING_ADD_DISCUSSION_TOPIC,
   ],
+
+  MEMBER: [
+    Permissions.WORKSPACE_READ,
+    Permissions.MEMBER_READ,
+    Permissions.TEAM_READ,
+    Permissions.PROJECT_READ,
+    Permissions.TASK_READ,
+    Permissions.TASK_CREATE,
+    Permissions.TASK_UPDATE,
+    Permissions.MEETING_CREATE,
+    Permissions.MEETING_CREATE_CUSTOM,
+    Permissions.MEETING_ADD_DISCUSSION_TOPIC,
+  ],
 };
 
 export const AssociationRolePermissions: Record<
@@ -304,6 +317,9 @@ export const AssociationRolePermissions: Record<
   ],
 
   [AssociationRoles.MEMBER]: [
+    Permissions.WORKSPACE_READ,
+    Permissions.MEMBER_READ,
+
     Permissions.TEAM_READ,
 
     Permissions.PROJECT_READ,

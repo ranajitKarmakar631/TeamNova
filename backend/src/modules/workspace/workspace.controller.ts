@@ -74,9 +74,11 @@ export const getWorkspaceByIdController = asyncHandler(
 
 export const getWorkspaceMembersController = asyncHandler(
   async (req: Request, res: Response) => {
-    const workspaceId = workspaceIdSchema.parse(
-      req.params.workspaceId || req.params.id
-    );
+    const rawWorkspaceId =
+      req.params.workspaceId ||
+      req.params.id ||
+      (req.query.workspaceId as string);
+    const workspaceId = workspaceIdSchema.parse(rawWorkspaceId);
     const userId = req.user?._id?.toString()!;
 
     const { role } = await getMemberRoleInWorkspace(userId, workspaceId);

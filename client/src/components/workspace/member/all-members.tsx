@@ -1,5 +1,15 @@
 import { useState } from "react";
-import { Check, ChevronDown, Loader, Trash2 } from "lucide-react";
+import { Link } from "react-router-dom";
+import {
+  AlertCircle,
+  Check,
+  ChevronDown,
+  Loader,
+  RefreshCw,
+  Trash2,
+  UserPlus,
+  Users,
+} from "lucide-react";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -50,6 +60,7 @@ const AllMembers = () => {
   const { user, hasPermission } = useAuthContext();
   const canChangeMemberRole = hasPermission(Permissions.CHANGE_MEMBER_ROLE);
   const canRemoveMember = hasPermission(Permissions.REMOVE_MEMBER);
+  const canInviteMember = hasPermission(Permissions.INVITE_MEMBER);
 
   const queryClient = useQueryClient();
   const workspaceId = useWorkspaceId();
@@ -58,7 +69,7 @@ const AllMembers = () => {
   const [updatingMemberId, setUpdatingMemberId] = useState<string | null>(null);
   const [memberToDelete, setMemberToDelete] = useState<{ id: string; name: string } | null>(null);
 
-  const { data, isPending } = useWorkspaceMembersQuery(workspaceId);
+  const { data, isPending, isError, error, refetch } = useWorkspaceMembersQuery(workspaceId);
   const members = data?.members || [];
   const roles = data?.roles || [];
 
@@ -153,20 +164,82 @@ const AllMembers = () => {
     });
   };
 
+  if (isPending) {
+    return (
+      <div className="flex flex-col items-center justify-center py-12">
+        <Loader className="w-8 h-8 animate-spin text-muted-foreground" />
+        <p className="text-xs text-muted-foreground mt-2">Loading workspace members...</p>
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div className="text-center py-10 px-4 rounded-xl border border-destructive/20 bg-destructive/5 space-y-3">
+        <AlertCircle className="w-8 h-8 text-destructive mx-auto" />
+        <h4 className="text-sm font-semibold text-foreground">Failed to load members</h4>
+        <p className="text-xs text-muted-foreground max-w-md mx-auto">
+          {(error as any)?.response?.data?.message || (error as any)?.message || "Could not retrieve workspace members. Please try again."}
+        </p>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => refetch()}
+          className="gap-1.5 text-xs h-8"
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          <span>Retry</span>
+        </Button>
+      </div>
+    );
+  }
+
+  if (!members || members.length === 0) {
+    return (
+      <div className="text-center py-12 px-4 rounded-xl border border-dashed bg-muted/20 space-y-3">
+        <Users className="w-10 h-10 text-muted-foreground/40 mx-auto" />
+        <h4 className="text-sm font-semibold text-foreground">No Workspace Members</h4>
+        <p className="text-xs text-muted-foreground max-w-sm mx-auto">
+          There are no other members in this workspace yet. Invite teammates to collaborate.
+        </p>
+        {canInviteMember && (
+          <Button asChild size="sm" className="gap-1.5 text-xs h-8">
+            <Link to={`/workspace/${workspaceId}/send-invite`}>
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>Invite Members</span>
+            </Link>
+          </Button>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="grid gap-6 pt-2">
-      {isPending ? (
-        <Loader className="w-8 h-8 animate-spin place-self-center flex" />
-      ) : null}
-
       {members?.map((member) => {
-        const memberUserId = member.userId?._id;
-        const name = member.userId?.name || "Unknown Member";
-        const email = member.userId?.email || "";
+        const memberUserId =
+          typeof member.userId === "object" && member.userId !== null
+            ? member.userId._id
+            : (member.userId || member._id);
+        const name =
+          (typeof member.userId === "object" && member.userId !== null
+            ? member.userId.name
+            : "") || "Unknown Member";
+        const email =
+          (typeof member.userId === "object" && member.userId !== null
+            ? member.userId.email
+            : "") || "";
+        const profilePicture =
+          typeof member.userId === "object" && member.userId !== null
+            ? member.userId.profilePicture || ""
+            : "";
         const initials = getAvatarFallbackText(name);
         const avatarColor = getAvatarColor(name);
 
-        const currentRoleName = member.role?.name?.toUpperCase();
+        const currentRoleName =
+          (typeof member.role === "object" && member.role !== null
+            ? member.role.name
+            : member.role)?.toUpperCase() || "EMPLOYEE";
         const isOwner =
           currentRoleName === "OWNER" ||
           currentRoleName === WorkspaceRoles.OWNER;
@@ -182,7 +255,7 @@ const AllMembers = () => {
             <div className="flex items-center space-x-4">
               <Avatar className="h-8 w-8">
                 <AvatarImage
-                  src={member.userId?.profilePicture || ""}
+                  src={profilePicture}
                   alt={name}
                 />
                 <AvatarFallback className={avatarColor}>

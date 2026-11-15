@@ -68,6 +68,11 @@ export const createWorkspaceService = async (
   user.currentWorkspace = workspace._id as mongoose.Types.ObjectId;
   await user.save();
 
+  await deleteCache(
+    REDIS_KEYS.WORKSPACE_MEMBERS(workspace._id.toString()),
+    REDIS_KEYS.WORKSPACE_EXISTS(workspace._id.toString())
+  );
+
   return {
     workspace,
   };
@@ -113,7 +118,7 @@ export const getWorkspaceByIdService = async (workspaceId: string) => {
 export const getWorkspaceMembersService = async (workspaceId: string) => {
   const cacheKey = REDIS_KEYS.WORKSPACE_MEMBERS(workspaceId);
   const cached = await getJsonCache<{ members: any[]; roles: any[] }>(cacheKey);
-  if (cached) {
+  if (cached && Array.isArray(cached.members) && cached.members.length > 0) {
     return cached;
   }
 
@@ -121,7 +126,7 @@ export const getWorkspaceMembersService = async (workspaceId: string) => {
   const members = await MemberModel.find({
     workspaceId,
   })
-    .populate("userId", "name email profilePicture -password")
+    .populate("userId", "name email profilePicture")
     .populate("role", "name");
 
   const roles = await RoleModel.find(
@@ -132,6 +137,8 @@ export const getWorkspaceMembersService = async (workspaceId: string) => {
           WorkspaceRoles.ADMIN,
           WorkspaceRoles.MANAGER,
           WorkspaceRoles.EMPLOYEE,
+          "MEMBER",
+          "member",
         ],
       },
     },
@@ -141,7 +148,9 @@ export const getWorkspaceMembersService = async (workspaceId: string) => {
     .lean();
 
   const result = { members, roles };
-  await setJsonCache(cacheKey, result, REDIS_TTL.MEMBERS);
+  if (members.length > 0) {
+    await setJsonCache(cacheKey, result, REDIS_TTL.MEMBERS);
+  }
   return result;
 };
 
