@@ -33,13 +33,13 @@ export const TaskBoardHeader: React.FC<TaskBoardHeaderProps> = ({
     <div className="flex flex-wrap items-center justify-between gap-3 pb-2 pt-1 border-b border-border/40">
       {/* Left: Sprint / Task status pill, Column count, New Task */}
       <div className="flex flex-wrap items-center gap-2.5">
-        {/* Sprint status chip */}
+        {/* Workspace / Project task status chip */}
         <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-muted/60 border border-border/50 text-xs font-medium text-foreground select-none">
-          <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse" />
-          <span>Sprint ends in 4 days</span>
+          <span className="w-2 h-2 rounded-full bg-blue-600" />
+          <span>{totalTasks} {totalTasks === 1 ? "Task" : "Tasks"}</span>
           <span className="text-border">|</span>
           <span className="text-muted-foreground">
-            {remaining > 0 ? `${remaining * 2} pts remaining` : "All caught up"}
+            {remaining > 0 ? `${remaining} open` : "All caught up"}
           </span>
         </div>
 

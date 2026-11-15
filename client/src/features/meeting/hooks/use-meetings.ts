@@ -28,7 +28,18 @@ import {
 } from "../api/meeting.api";
 import { GetAllMeetingsQuery, IMeetingActionItem } from "../types/meeting.types";
 import { meetingKeys } from "../meeting.keys";
+import { taskKeys } from "@/features/task";
+import { workspaceKeys } from "@/features/workspace";
 import { toast } from "@/hooks/use-toast";
+
+const showMeetingMutationError =
+  (fallbackMessage: string) => (err: any) => {
+    toast({
+      title: "Error",
+      description: err?.response?.data?.message || fallbackMessage,
+      variant: "destructive",
+    });
+  };
 
 export const useGetAllMeetingsQuery = (params: GetAllMeetingsQuery) => {
   return useQuery({
@@ -87,15 +98,10 @@ export const useCreateMeetingMutation = (workspaceId: string) => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: meetingKeys.lists() });
       queryClient.invalidateQueries({ queryKey: meetingKeys.stats(workspaceId) });
+      queryClient.invalidateQueries({ queryKey: [...meetingKeys.all, "calendar", workspaceId] });
       toast({ title: "Success", description: "Meeting scheduled successfully!" });
     },
-    onError: (err: any) => {
-      toast({
-        title: "Error",
-        description: err.response?.data?.message || "Failed to schedule meeting",
-        variant: "destructive",
-      });
-    },
+    onError: showMeetingMutationError("Failed to schedule meeting"),
   });
 };
 
@@ -106,15 +112,10 @@ export const useUpdateMeetingMutation = (workspaceId: string, meetingId: string)
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: meetingKeys.detail(workspaceId, meetingId) });
       queryClient.invalidateQueries({ queryKey: meetingKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: [...meetingKeys.all, "calendar", workspaceId] });
       toast({ title: "Success", description: "Meeting updated successfully!" });
     },
-    onError: (err: any) => {
-      toast({
-        title: "Error",
-        description: err.response?.data?.message || "Failed to update meeting",
-        variant: "destructive",
-      });
-    },
+    onError: showMeetingMutationError("Failed to update meeting"),
   });
 };
 
@@ -127,15 +128,10 @@ export const useRescheduleMeetingMutation = (workspaceId: string, meetingId: str
       queryClient.invalidateQueries({ queryKey: meetingKeys.detail(workspaceId, meetingId) });
       queryClient.invalidateQueries({ queryKey: meetingKeys.lists() });
       queryClient.invalidateQueries({ queryKey: meetingKeys.stats(workspaceId) });
+      queryClient.invalidateQueries({ queryKey: [...meetingKeys.all, "calendar", workspaceId] });
       toast({ title: "Success", description: "Meeting rescheduled successfully!" });
     },
-    onError: (err: any) => {
-      toast({
-        title: "Error",
-        description: err.response?.data?.message || "Failed to reschedule meeting",
-        variant: "destructive",
-      });
-    },
+    onError: showMeetingMutationError("Failed to reschedule meeting"),
   });
 };
 
@@ -148,15 +144,10 @@ export const useCancelMeetingMutation = (workspaceId: string, meetingId: string)
       queryClient.invalidateQueries({ queryKey: meetingKeys.detail(workspaceId, meetingId) });
       queryClient.invalidateQueries({ queryKey: meetingKeys.lists() });
       queryClient.invalidateQueries({ queryKey: meetingKeys.stats(workspaceId) });
+      queryClient.invalidateQueries({ queryKey: [...meetingKeys.all, "calendar", workspaceId] });
       toast({ title: "Meeting Cancelled", description: "Meeting has been cancelled." });
     },
-    onError: (err: any) => {
-      toast({
-        title: "Error",
-        description: err.response?.data?.message || "Failed to cancel meeting",
-        variant: "destructive",
-      });
-    },
+    onError: showMeetingMutationError("Failed to cancel meeting"),
   });
 };
 
@@ -167,8 +158,10 @@ export const useStartMeetingMutation = (workspaceId: string, meetingId: string) 
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: meetingKeys.detail(workspaceId, meetingId) });
       queryClient.invalidateQueries({ queryKey: meetingKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: [...meetingKeys.all, "calendar", workspaceId] });
       toast({ title: "Meeting Started", description: "Meeting status changed to In Progress." });
     },
+    onError: showMeetingMutationError("Failed to start meeting"),
   });
 };
 
@@ -180,8 +173,10 @@ export const useCompleteMeetingMutation = (workspaceId: string, meetingId: strin
       queryClient.invalidateQueries({ queryKey: meetingKeys.detail(workspaceId, meetingId) });
       queryClient.invalidateQueries({ queryKey: meetingKeys.lists() });
       queryClient.invalidateQueries({ queryKey: meetingKeys.stats(workspaceId) });
+      queryClient.invalidateQueries({ queryKey: [...meetingKeys.all, "calendar", workspaceId] });
       toast({ title: "Meeting Completed", description: "Meeting has been marked as completed." });
     },
+    onError: showMeetingMutationError("Failed to complete meeting"),
   });
 };
 
@@ -194,6 +189,7 @@ export const useAddParticipantsMutation = (workspaceId: string, meetingId: strin
       queryClient.invalidateQueries({ queryKey: meetingKeys.detail(workspaceId, meetingId) });
       toast({ title: "Success", description: "Participants added successfully!" });
     },
+    onError: showMeetingMutationError("Failed to add participants"),
   });
 };
 
@@ -206,6 +202,7 @@ export const useRemoveParticipantMutation = (workspaceId: string, meetingId: str
       queryClient.invalidateQueries({ queryKey: meetingKeys.detail(workspaceId, meetingId) });
       toast({ title: "Success", description: "Participant removed." });
     },
+    onError: showMeetingMutationError("Failed to remove participant"),
   });
 };
 
@@ -219,6 +216,7 @@ export const useRsvpMeetingMutation = (workspaceId: string, meetingId: string) =
       queryClient.invalidateQueries({ queryKey: meetingKeys.stats(workspaceId) });
       toast({ title: "RSVP Updated", description: "Your response has been saved." });
     },
+    onError: showMeetingMutationError("Failed to update RSVP"),
   });
 };
 
@@ -230,6 +228,7 @@ export const useRecordAttendanceMutation = (workspaceId: string, meetingId: stri
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: meetingKeys.detail(workspaceId, meetingId) });
     },
+    onError: showMeetingMutationError("Failed to record attendance"),
   });
 };
 
@@ -241,6 +240,7 @@ export const useCreateTopicMutation = (workspaceId: string, meetingId: string) =
       queryClient.invalidateQueries({ queryKey: meetingKeys.detail(workspaceId, meetingId) });
       toast({ title: "Success", description: "Discussion topic added." });
     },
+    onError: showMeetingMutationError("Failed to add topic"),
   });
 };
 
@@ -252,6 +252,7 @@ export const useUpdateTopicMutation = (workspaceId: string, meetingId: string) =
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: meetingKeys.detail(workspaceId, meetingId) });
     },
+    onError: showMeetingMutationError("Failed to update topic"),
   });
 };
 
@@ -263,6 +264,7 @@ export const useReorderTopicsMutation = (workspaceId: string, meetingId: string)
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: meetingKeys.detail(workspaceId, meetingId) });
     },
+    onError: showMeetingMutationError("Failed to reorder topics"),
   });
 };
 
@@ -275,6 +277,7 @@ export const useReviewTopicMutation = (workspaceId: string, meetingId: string) =
       queryClient.invalidateQueries({ queryKey: meetingKeys.detail(workspaceId, meetingId) });
       toast({ title: "Success", description: "Topic reviewed." });
     },
+    onError: showMeetingMutationError("Failed to review topic"),
   });
 };
 
@@ -286,6 +289,7 @@ export const useDeleteTopicMutation = (workspaceId: string, meetingId: string) =
       queryClient.invalidateQueries({ queryKey: meetingKeys.detail(workspaceId, meetingId) });
       toast({ title: "Success", description: "Topic deleted." });
     },
+    onError: showMeetingMutationError("Failed to delete topic"),
   });
 };
 
@@ -297,6 +301,7 @@ export const useFinalizeAgendaMutation = (workspaceId: string, meetingId: string
       queryClient.invalidateQueries({ queryKey: meetingKeys.detail(workspaceId, meetingId) });
       toast({ title: "Agenda Finalized", description: "The agenda is now locked for modifications." });
     },
+    onError: showMeetingMutationError("Failed to finalize agenda"),
   });
 };
 
@@ -309,6 +314,7 @@ export const useUpsertMinutesMutation = (workspaceId: string, meetingId: string)
       queryClient.invalidateQueries({ queryKey: meetingKeys.detail(workspaceId, meetingId) });
       toast({ title: "Success", description: "Meeting minutes saved." });
     },
+    onError: showMeetingMutationError("Failed to save meeting minutes"),
   });
 };
 
@@ -320,6 +326,7 @@ export const useCreateActionItemMutation = (workspaceId: string, meetingId: stri
       queryClient.invalidateQueries({ queryKey: meetingKeys.detail(workspaceId, meetingId) });
       toast({ title: "Success", description: "Action item created." });
     },
+    onError: showMeetingMutationError("Failed to create action item"),
   });
 };
 
@@ -331,6 +338,7 @@ export const useUpdateActionItemMutation = (workspaceId: string, meetingId: stri
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: meetingKeys.detail(workspaceId, meetingId) });
     },
+    onError: showMeetingMutationError("Failed to update action item"),
   });
 };
 
@@ -341,15 +349,12 @@ export const useConvertActionItemToTaskMutation = (workspaceId: string, meetingI
       convertActionItemToTaskApi(workspaceId, meetingId, actionItemId, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: meetingKeys.detail(workspaceId, meetingId) });
-      queryClient.invalidateQueries({ queryKey: ["tasks", workspaceId] });
+      queryClient.invalidateQueries({ queryKey: taskKeys.allTasksInWorkspace(workspaceId) });
+      queryClient.invalidateQueries({ queryKey: workspaceKeys.analytics(workspaceId) });
+      queryClient.invalidateQueries({ queryKey: ["project-analytics"] });
+      queryClient.invalidateQueries({ queryKey: ["project-overview"] });
       toast({ title: "Converted to Task", description: "Project task has been created successfully!" });
     },
-    onError: (err: any) => {
-      toast({
-        title: "Conversion Failed",
-        description: err.response?.data?.message || "Failed to convert action item to task",
-        variant: "destructive",
-      });
-    },
+    onError: showMeetingMutationError("Failed to convert action item to task"),
   });
 };

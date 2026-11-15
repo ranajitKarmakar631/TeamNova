@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { createContext, useContext, useEffect, useMemo, useCallback } from "react";
 import useWorkspaceId from "@/hooks/use-workspace-id";
 import { useAuth, UserType } from "@/features/auth";

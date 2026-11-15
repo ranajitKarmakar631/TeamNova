@@ -16,6 +16,7 @@ import AssociationModel, {
 import {
   AssociationRoles,
   AssociationScope,
+  Permissions,
   WorkspaceRoles,
 } from "../../common/enums/association.enum";
 import { getMemberRoleInWorkspace } from "../member/member.service";
@@ -24,6 +25,10 @@ import {
   NotificationTypeEnum,
   NotificationPriorityEnum,
 } from "../notification";
+import { RolePermissions } from "../../common/utils/role-permission";
+import { escapeRegExp } from "../../common/utils/regex";
+import { generateWorkspaceTaskCode } from "../../common/utils/uuid";
+import { assertProjectReadAccess } from "../project/project.service";
 import { deleteCache } from "../../redis/redis.service";
 import { REDIS_KEYS } from "../../redis/redis.keys";
 
@@ -183,15 +188,19 @@ export const isUserLeadOrHead = async (
   return { isLeadOrHead: false };
 };
 
-// Normalize assignees input to an array of user ID strings
+// Normalize assignees input to a deduplicated array of user ID strings
 export const normalizeAssignees = (assignedTo?: string | string[] | null): string[] => {
   if (!assignedTo) return [];
   if (Array.isArray(assignedTo)) {
-    return assignedTo
-      .filter(Boolean)
-      .map(String)
-      .map((s) => s.trim())
-      .filter((s) => s.length > 0 && s !== "none");
+    return Array.from(
+      new Set(
+        assignedTo
+          .filter(Boolean)
+          .map(String)
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0 && s !== "none")
+      )
+    );
   }
   if (typeof assignedTo === "string" && assignedTo.trim().length > 0 && assignedTo.trim() !== "none") {
     return [assignedTo.trim()];
@@ -336,7 +345,10 @@ export const createTaskService = async (
     resolvedReportedTo = new mongoose.Types.ObjectId(body.reportedTo.trim());
   }
 
+  const taskCode = await generateWorkspaceTaskCode(workspaceId);
+
   const task = new TaskModel({
+    taskCode,
     title,
     description,
     priority: priority || TaskPriorityEnum.MEDIUM,
@@ -391,8 +403,8 @@ export const createTaskService = async (
   // Invalidate cached analytics and project overview
   await deleteCache(
     REDIS_KEYS.WORKSPACE_ANALYTICS(workspaceId),
-    REDIS_KEYS.PROJECT_ANALYTICS(projectId),
-    REDIS_KEYS.PROJECT_OVERVIEW(projectId)
+    REDIS_KEYS.PROJECT_ANALYTICS(workspaceId, projectId),
+    REDIS_KEYS.PROJECT_OVERVIEW(workspaceId, projectId)
   );
 
   return { task };
@@ -421,7 +433,11 @@ export const updateTaskService = async (
   }
 
   const task = await TaskModel.findById(taskId);
-  if (!task || task.project.toString() !== projectId.toString()) {
+  if (
+    !task ||
+    task.project.toString() !== projectId.toString() ||
+    task.workspace.toString() !== workspaceId.toString()
+  ) {
     throw new NotFoundException("Task not found or does not belong to this project");
   }
 
@@ -429,6 +445,19 @@ export const updateTaskService = async (
 
   const authority = await getUserTaskAuthority(userId, workspaceId, projectId);
   const updatePayload: Record<string, any> = {};
+
+  // Members (EMPLOYEE without lead/admin role) can only modify tasks they created or are assigned to
+  if (authority.isMember) {
+    const isCreator = task.createdBy?.toString() === userId.toString();
+    const isAssignee = (task.assignedTo || []).some(
+      (id: any) => id.toString() === userId.toString()
+    );
+    if (!isCreator && !isAssignee) {
+      throw new UnauthorizedException(
+        "Members can only update tasks they created or are assigned to."
+      );
+    }
+  }
 
   if (body.title !== undefined) updatePayload.title = body.title;
   if (body.description !== undefined) updatePayload.description = body.description;
@@ -460,7 +489,12 @@ export const updateTaskService = async (
 
   // Enforce assignment permissions
   if (authority.isMember) {
-    if (rawTeamId !== undefined && rawTeamId !== null && rawTeamId !== "" && rawTeamId !== "none") {
+    const currentTeamStr = task.team ? task.team.toString() : "";
+    const requestedTeamStr =
+      rawTeamId !== undefined && rawTeamId !== null && rawTeamId !== "" && rawTeamId !== "none"
+        ? rawTeamId.toString()
+        : "";
+    if (rawTeamId !== undefined && requestedTeamStr !== currentTeamStr && requestedTeamStr !== "") {
       throw new UnauthorizedException("Members cannot assign tasks to teams.");
     }
     if (finalAssignedIds !== null) {
@@ -505,6 +539,17 @@ export const updateTaskService = async (
   }
 
   if (finalAssignedIds !== null) {
+    if (finalAssignedIds.length > 0) {
+      const existingCount = await MemberModel.countDocuments({
+        workspaceId,
+        userId: { $in: finalAssignedIds },
+      });
+      if (existingCount < finalAssignedIds.length) {
+        throw new BadRequestException(
+          "One or more assigned users are not members of this workspace."
+        );
+      }
+    }
     updatePayload.assignedTo = finalAssignedIds.map((id) => new mongoose.Types.ObjectId(id));
   }
 
@@ -575,8 +620,8 @@ export const updateTaskService = async (
   // Invalidate cached analytics and project overview
   await deleteCache(
     REDIS_KEYS.WORKSPACE_ANALYTICS(workspaceId),
-    REDIS_KEYS.PROJECT_ANALYTICS(projectId),
-    REDIS_KEYS.PROJECT_OVERVIEW(projectId)
+    REDIS_KEYS.PROJECT_ANALYTICS(workspaceId, projectId),
+    REDIS_KEYS.PROJECT_OVERVIEW(workspaceId, projectId)
   );
 
   return { updatedTask };
@@ -596,13 +641,62 @@ export const getAllTasksService = async (
   pagination: {
     pageSize: number;
     pageNumber: number;
-  }
+  },
+  userId?: string,
+  userRole?: string
 ) => {
   const query: Record<string, any> = {
     workspace: workspaceId,
   };
 
-  if (filters.projectId) {
+  if (userRole === WorkspaceRoles.EMPLOYEE && userId) {
+    if (filters.projectId) {
+      await assertProjectReadAccess(
+        workspaceId,
+        filters.projectId,
+        userId,
+        userRole
+      );
+      query.project = filters.projectId;
+    } else {
+      const member = await MemberModel.findOne({ workspaceId, userId }).select(
+        "_id"
+      );
+      let directProjectIds: any[] = [];
+      let memberTeamIds: any[] = [];
+      if (member) {
+        const assocs = await AssociationModel.find({
+          workspaceId,
+          memberId: member._id,
+          status: AssociationStatus.ACTIVE,
+        }).select("scopeType scopeId");
+        directProjectIds = assocs
+          .filter((a) => a.scopeType === AssociationScope.PROJECT)
+          .map((a) => a.scopeId);
+        memberTeamIds = assocs
+          .filter((a) => a.scopeType === AssociationScope.TEAM)
+          .map((a) => a.scopeId);
+      }
+
+      const accessibleProjects = await ProjectModel.find({
+        workspace: workspaceId,
+        $or: [
+          { createdBy: userId },
+          ...(directProjectIds.length > 0
+            ? [{ _id: { $in: directProjectIds } }]
+            : []),
+          ...(memberTeamIds.length > 0
+            ? [
+                { team: { $in: memberTeamIds } },
+                { teams: { $in: memberTeamIds } },
+              ]
+            : []),
+        ],
+      }).select("_id");
+
+      query.project = { $in: accessibleProjects.map((p) => p._id) };
+    }
+  } else if (filters.projectId) {
     query.project = filters.projectId;
   }
 
@@ -628,7 +722,7 @@ export const getAllTasksService = async (
   }
 
   if (filters.keyword && filters.keyword !== undefined) {
-    query.title = { $regex: filters.keyword, $options: "i" };
+    query.title = { $regex: escapeRegExp(filters.keyword), $options: "i" };
   }
 
   if (filters.dueDate) {
@@ -675,15 +769,11 @@ export const getAllTasksService = async (
 export const getTaskByIdService = async (
   workspaceId: string,
   projectId: string,
-  taskId: string
+  taskId: string,
+  userId?: string,
+  userRole?: string
 ) => {
-  const project = await ProjectModel.findById(projectId);
-
-  if (!project || project.workspace.toString() !== workspaceId.toString()) {
-    throw new NotFoundException(
-      "Project not found or does not belong to this workspace"
-    );
-  }
+  await assertProjectReadAccess(workspaceId, projectId, userId, userRole);
 
   const task = await TaskModel.findOne({
     _id: taskId,
@@ -704,9 +794,11 @@ export const getTaskByIdService = async (
 
 export const deleteTaskService = async (
   workspaceId: string,
-  taskId: string
+  taskId: string,
+  userId?: string,
+  userRole?: string
 ) => {
-  const task = await TaskModel.findOneAndDelete({
+  const task = await TaskModel.findOne({
     _id: taskId,
     workspace: workspaceId,
   });
@@ -717,14 +809,37 @@ export const deleteTaskService = async (
     );
   }
 
+  if (userId && userRole) {
+    const rolePerms =
+      (RolePermissions as Record<string, readonly string[]>)[userRole] || [];
+    const hasWorkspaceDelete = rolePerms.includes(Permissions.TASK_DELETE);
+    if (!hasWorkspaceDelete) {
+      const authority = await getUserTaskAuthority(
+        userId,
+        workspaceId,
+        task.project.toString()
+      );
+      const isCreator =
+        String(userRole) !== "VIEWER" &&
+        task.createdBy?.toString() === userId.toString();
+      if (!authority.isProjectLead && !isCreator) {
+        throw new UnauthorizedException(
+          "You do not have permission to delete this task."
+        );
+      }
+    }
+  }
+
+  await task.deleteOne();
+
   // Clean up all comments associated with this task to prevent orphaned records
-  await CommentModel.deleteMany({ task: taskId });
+  await CommentModel.deleteMany({ task: task._id });
 
   if (task.project) {
     await deleteCache(
       REDIS_KEYS.WORKSPACE_ANALYTICS(workspaceId),
-      REDIS_KEYS.PROJECT_ANALYTICS(task.project.toString()),
-      REDIS_KEYS.PROJECT_OVERVIEW(task.project.toString())
+      REDIS_KEYS.PROJECT_ANALYTICS(workspaceId, task.project.toString()),
+      REDIS_KEYS.PROJECT_OVERVIEW(workspaceId, task.project.toString())
     );
   }
 

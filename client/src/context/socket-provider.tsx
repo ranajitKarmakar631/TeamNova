@@ -11,13 +11,20 @@ interface SocketContextType {
   socket: Socket | null;
   isConnected: boolean;
   unreadCount: number;
+  unreadByWorkspace: Record<string, number>;
 }
 
 const SocketContext = createContext<SocketContextType>({
   socket: null,
   isConnected: false,
   unreadCount: 0,
+  unreadByWorkspace: {},
 });
+
+const getWorkspaceIdFromPath = (): string | undefined => {
+  if (typeof window === "undefined") return undefined;
+  return window.location.pathname.match(/\/workspace\/([^/]+)/)?.[1];
+};
 
 export const useSocketContext = () => useContext(SocketContext);
 
@@ -31,21 +38,40 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({
   const [socket, setSocket] = useState<Socket | null>(null);
   const [isConnected, setIsConnected] = useState<boolean>(false);
   const [unreadCount, setUnreadCount] = useState<number>(0);
+  const [unreadByWorkspace, setUnreadByWorkspace] = useState<
+    Record<string, number>
+  >({});
 
   useEffect(() => {
     if (!user?._id) {
       disconnectSocket();
       setSocket(null);
       setIsConnected(false);
+      setUnreadCount(0);
+      setUnreadByWorkspace({});
       return;
     }
 
     const s = connectSocket();
     setSocket(s);
 
+    const applyUnreadUpdate = (count: number, wsId?: string | null) => {
+      if (wsId) {
+        setUnreadByWorkspace((prev) => ({ ...prev, [wsId]: count }));
+      }
+      const activeWsId = getWorkspaceIdFromPath();
+      if (!wsId || !activeWsId || wsId === activeWsId) {
+        setUnreadCount(count);
+      }
+    };
+
     const onConnect = () => {
       setIsConnected(true);
-      s.emit("notification:get_unread");
+      const activeWsId = getWorkspaceIdFromPath();
+      s.emit(
+        "notification:get_unread",
+        activeWsId ? { workspaceId: activeWsId } : undefined
+      );
     };
 
     const onDisconnect = () => {
@@ -72,8 +98,11 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({
       });
     };
 
-    const onUnreadCount = (data: { unreadCount: number }) => {
-      setUnreadCount(data.unreadCount);
+    const onUnreadCount = (data: {
+      unreadCount: number;
+      workspaceId?: string | null;
+    }) => {
+      applyUnreadUpdate(data.unreadCount, data.workspaceId);
       queryClient.invalidateQueries({
         queryKey: NOTIFICATION_QUERY_KEYS.all,
       });
@@ -82,15 +111,19 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({
     const onNotificationRead = (data: {
       notificationId: string;
       unreadCount: number;
+      workspaceId?: string | null;
     }) => {
-      setUnreadCount(data.unreadCount);
+      applyUnreadUpdate(data.unreadCount, data.workspaceId);
       queryClient.invalidateQueries({
         queryKey: NOTIFICATION_QUERY_KEYS.all,
       });
     };
 
-    const onAllNotificationsRead = (data: { unreadCount: number }) => {
-      setUnreadCount(data.unreadCount || 0);
+    const onAllNotificationsRead = (data: {
+      unreadCount: number;
+      workspaceId?: string | null;
+    }) => {
+      applyUnreadUpdate(data.unreadCount || 0, data.workspaceId);
       queryClient.invalidateQueries({
         queryKey: NOTIFICATION_QUERY_KEYS.all,
       });
@@ -99,8 +132,9 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({
     const onNotificationDeleted = (data: {
       notificationId: string;
       unreadCount: number;
+      workspaceId?: string | null;
     }) => {
-      setUnreadCount(data.unreadCount);
+      applyUnreadUpdate(data.unreadCount, data.workspaceId);
       queryClient.invalidateQueries({
         queryKey: NOTIFICATION_QUERY_KEYS.all,
       });
@@ -130,8 +164,8 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [user?._id, queryClient]);
 
   const contextValue = React.useMemo(
-    () => ({ socket, isConnected, unreadCount }),
-    [socket, isConnected, unreadCount]
+    () => ({ socket, isConnected, unreadCount, unreadByWorkspace }),
+    [socket, isConnected, unreadCount, unreadByWorkspace]
   );
 
   return (

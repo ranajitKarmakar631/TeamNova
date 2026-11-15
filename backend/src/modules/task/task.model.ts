@@ -31,7 +31,6 @@ const taskSchema = new Schema<TaskDocument>(
   {
     taskCode: {
       type: String,
-      unique: true,
       default: generateTaskCode,
     },
     title: {
@@ -100,7 +99,11 @@ const taskSchema = new Schema<TaskDocument>(
   }
 );
 
-// Indexes for common queries
+// Indexes for common queries & multi-tenant uniqueness
+taskSchema.index({ workspace: 1, taskCode: 1 }, { unique: true });
+taskSchema.index({ workspace: 1, createdAt: -1 });
+taskSchema.index({ workspace: 1, dueDate: 1, status: 1 });
+taskSchema.index({ project: 1, dueDate: 1, status: 1 });
 taskSchema.index({ workspace: 1, project: 1, status: 1 });
 taskSchema.index({ assignedTo: 1, status: 1 });
 taskSchema.index({ reportedTo: 1 });

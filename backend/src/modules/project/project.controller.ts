@@ -57,8 +57,8 @@ export const getAllProjectsInWorkspaceController = asyncHandler(
     const { role } = await getMemberRoleInWorkspace(userId, workspaceId);
     roleGuard(role, [Permissions.PROJECT_READ]);
 
-    const pageSize = parseInt(req.query.pageSize as string) || 10;
-    const pageNumber = parseInt(req.query.pageNumber as string) || 1;
+    const pageSize = Math.min(Math.max(parseInt(req.query.pageSize as string) || 10, 1), 100);
+    const pageNumber = Math.max(parseInt(req.query.pageNumber as string) || 1, 1);
     const keyword = req.query.keyword as string | undefined;
     const onlyMyProjects =
       req.query.onlyMyProjects === "true" || req.query.view === "MY";
@@ -98,11 +98,18 @@ export const getProjectsByTeamController = asyncHandler(
     const { role } = await getMemberRoleInWorkspace(userId, workspaceId);
     roleGuard(role, [Permissions.PROJECT_READ]);
 
-    const pageSize = parseInt(req.query.pageSize as string) || 10;
-    const pageNumber = parseInt(req.query.pageNumber as string) || 1;
+    const pageSize = Math.min(Math.max(parseInt(req.query.pageSize as string) || 10, 1), 100);
+    const pageNumber = Math.max(parseInt(req.query.pageNumber as string) || 1, 1);
 
     const { projects, totalCount, totalPages, skip } =
-      await getProjectsByTeamService(workspaceId, teamId, pageSize, pageNumber);
+      await getProjectsByTeamService(
+        workspaceId,
+        teamId,
+        pageSize,
+        pageNumber,
+        userId?.toString(),
+        role
+      );
 
     return res.status(HTTPSTATUS.OK).json({
       message: "Projects for team fetched successfully",
@@ -159,7 +166,9 @@ export const getProjectAnalyticsController = asyncHandler(
 
     const { analytics } = await getProjectAnalyticsService(
       workspaceId,
-      projectId
+      projectId,
+      userId?.toString(),
+      role
     );
 
     return res.status(HTTPSTATUS.OK).json({
@@ -227,7 +236,12 @@ export const getProjectOverviewController = asyncHandler(
     const { role } = await getMemberRoleInWorkspace(userId, workspaceId);
     roleGuard(role, [Permissions.PROJECT_READ]);
 
-    const data = await getProjectOverviewService(workspaceId, projectId);
+    const data = await getProjectOverviewService(
+      workspaceId,
+      projectId,
+      userId?.toString(),
+      role
+    );
 
     return res.status(HTTPSTATUS.OK).json({
       message: "Project overview retrieved successfully",
@@ -249,7 +263,13 @@ export const getProjectTeamsController = asyncHandler(
 
     const filters = getProjectTeamsQuerySchema.parse(req.query);
 
-    const data = await getProjectTeamsService(workspaceId, projectId, filters);
+    const data = await getProjectTeamsService(
+      workspaceId,
+      projectId,
+      filters,
+      userId?.toString(),
+      role
+    );
 
     return res.status(HTTPSTATUS.OK).json({
       message: "Project teams retrieved successfully",
@@ -271,7 +291,13 @@ export const getProjectMembersController = asyncHandler(
 
     const filters = getProjectMembersQuerySchema.parse(req.query);
 
-    const data = await getProjectMembersService(workspaceId, projectId, filters);
+    const data = await getProjectMembersService(
+      workspaceId,
+      projectId,
+      filters,
+      userId?.toString(),
+      role
+    );
 
     return res.status(HTTPSTATUS.OK).json({
       message: "Project members retrieved successfully",
@@ -295,7 +321,9 @@ export const getProjectMemberTasksController = asyncHandler(
     const data = await getProjectMemberTasksService(
       workspaceId,
       projectId,
-      targetUserId
+      targetUserId,
+      currentUserId?.toString(),
+      role
     );
 
     return res.status(HTTPSTATUS.OK).json({

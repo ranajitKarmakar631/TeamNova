@@ -69,8 +69,11 @@ export const createWorkspaceLinkInviteService = async (
 
   const inviteUrl = `${config.FRONTEND_ORIGIN}/invite/workspace/${rawToken}/join`;
 
+  const safeInvitation = invitation.toObject();
+  delete (safeInvitation as any).tokenHash;
+
   return {
-    invitation,
+    invitation: safeInvitation,
     token: rawToken,
     inviteUrl,
   };
@@ -112,16 +115,30 @@ export const createWorkspaceEmailInviteService = async (
     throw new BadRequestException("Invalid invitation role");
   }
 
-  await WorkspaceInvitation.updateMany(
-    {
-      workspaceId,
-      email: normalizedEmail,
-      status: "PENDING",
-    },
-    {
-      status: "REVOKED",
-    }
-  );
+  const staleInvites = await WorkspaceInvitation.find({
+    workspaceId,
+    email: normalizedEmail,
+    status: "PENDING",
+  }).select("tokenHash");
+
+  if (staleInvites.length > 0) {
+    await WorkspaceInvitation.updateMany(
+      {
+        workspaceId,
+        email: normalizedEmail,
+        status: "PENDING",
+      },
+      {
+        status: "REVOKED",
+      }
+    );
+    await deleteCache(
+      ...staleInvites
+        .map((inv) => inv.tokenHash)
+        .filter(Boolean)
+        .map((hash) => REDIS_KEYS.INVITE_DETAILS(hash))
+    );
+  }
 
   const expiresInDays = Number(data.expiresInDays) || 7;
   const expiresAt = new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000);
@@ -160,8 +177,11 @@ export const createWorkspaceEmailInviteService = async (
     console.error("Failed to send invitation email:", error);
   }
 
+  const safeInvitation = invitation.toObject();
+  delete (safeInvitation as any).tokenHash;
+
   return {
-    invitation,
+    invitation: safeInvitation,
     token: rawToken,
     inviteUrl,
   };
@@ -178,7 +198,7 @@ export const getInvitationDetailsService = async (token: string) => {
 
   const invitation = await WorkspaceInvitation.findOne({ tokenHash })
     .populate("workspaceId", "name description")
-    .populate("invitedBy", "name email");
+    .populate("invitedBy", "name");
 
   if (!invitation) {
     const workspace = await WorkspaceModel.findOne({ inviteCode: token });
@@ -229,7 +249,7 @@ export const getInvitationDetailsService = async (token: string) => {
     inviter: invitation.invitedBy,
     role: invitation.role,
     method: invitation.method,
-    email: invitation.email,
+    requiresEmailMatch: invitation.method === "EMAIL",
     expiresAt: invitation.expiresAt,
     status: invitation.status,
   };
@@ -285,7 +305,8 @@ export const acceptInvitationService = async (
       await deleteCache(
         REDIS_KEYS.WORKSPACE_MEMBER_ROLE(workspace._id.toString(), userId),
         REDIS_KEYS.WORKSPACE_MEMBERS(workspace._id.toString()),
-        REDIS_KEYS.USER_SESSION(userId)
+        REDIS_KEYS.USER_SESSION(userId),
+        REDIS_KEYS.USER_PROFILE(userId)
       );
 
       return {
@@ -356,29 +377,48 @@ export const acceptInvitationService = async (
     throw new NotFoundException(`Role ${invitation.role} not found in database`);
   }
 
+  // Atomically claim a usage slot before creating membership (prevents maxUses race)
+  const now = new Date();
+  const atomicFilter: Record<string, any> = {
+    _id: invitation._id,
+    status: "PENDING",
+    expiresAt: { $gt: now },
+  };
+  if (invitation.maxUses) {
+    atomicFilter.usedCount = { $lt: invitation.maxUses };
+  }
+
+  const claimedInvitation = await WorkspaceInvitation.findOneAndUpdate(
+    atomicFilter,
+    {
+      $inc: { usedCount: 1 },
+      $addToSet: { acceptedBy: user._id },
+    },
+    { new: true }
+  );
+
+  if (!claimedInvitation) {
+    throw new BadRequestException(
+      "This invitation is no longer valid or has reached its maximum usage limit"
+    );
+  }
+
+  if (
+    claimedInvitation.method === "EMAIL" ||
+    (claimedInvitation.maxUses &&
+      claimedInvitation.usedCount >= claimedInvitation.maxUses)
+  ) {
+    claimedInvitation.status = "ACCEPTED";
+    claimedInvitation.acceptedAt = now;
+    await claimedInvitation.save();
+  }
+
   // Create member record
   const newMember = await MemberModel.create({
     userId,
     workspaceId: invitation.workspaceId,
     role: roleDoc._id,
   });
-
-  // Update invitation record
-  invitation.usedCount = (invitation.usedCount || 0) + 1;
-  if (!invitation.acceptedBy) {
-    invitation.acceptedBy = [];
-  }
-  invitation.acceptedBy.push(user._id);
-
-  if (
-    invitation.method === "EMAIL" ||
-    (invitation.maxUses && invitation.usedCount >= invitation.maxUses)
-  ) {
-    invitation.status = "ACCEPTED";
-    invitation.acceptedAt = new Date();
-  }
-
-  await invitation.save();
 
   // Set user's currentWorkspace
   user.currentWorkspace = invitation.workspaceId;
@@ -387,7 +427,9 @@ export const acceptInvitationService = async (
   await deleteCache(
     REDIS_KEYS.WORKSPACE_MEMBER_ROLE(invitation.workspaceId.toString(), userId),
     REDIS_KEYS.WORKSPACE_MEMBERS(invitation.workspaceId.toString()),
-    REDIS_KEYS.USER_SESSION(userId)
+    REDIS_KEYS.USER_SESSION(userId),
+    REDIS_KEYS.USER_PROFILE(userId),
+    REDIS_KEYS.INVITE_DETAILS(tokenHash)
   );
 
   return {
@@ -399,6 +441,7 @@ export const acceptInvitationService = async (
 
 export const getWorkspaceInvitationsService = async (workspaceId: string) => {
   const invitations = await WorkspaceInvitation.find({ workspaceId })
+    .select("-tokenHash")
     .populate("invitedBy", "name email profilePicture")
     .sort({ createdAt: -1 });
 

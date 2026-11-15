@@ -15,6 +15,14 @@ import CommentModel from "../comment/comment.model";
 import NotificationModel from "../notification/notification.model";
 import { getJsonCache, setJsonCache, deleteCache } from "../../redis/redis.service";
 import { REDIS_KEYS, REDIS_TTL } from "../../redis/redis.keys";
+import { runInTransaction } from "../../common/utils/transaction";
+import TaskCounterModel from "../task/task-counter.model";
+import MeetingModel from "../meeting/meeting.model";
+import MeetingParticipantModel from "../meeting/meeting-participant.model";
+import MeetingTopicModel from "../meeting/meeting-topic.model";
+import MeetingMinutesModel from "../meeting/meeting-minutes.model";
+import MeetingActionItemModel from "../meeting/meeting-action-item.model";
+import MeetingActivityModel from "../meeting/meeting-activity.model";
 
 //********************************
 // CREATE NEW WORKSPACE
@@ -299,9 +307,13 @@ export const updateWorkspaceByIdService = async (
     throw new NotFoundException("Workspace not found");
   }
 
-  // Update the workspace details
-  workspace.name = name || workspace.name;
-  workspace.description = description || workspace.description;
+  // Update the workspace details (allow empty string to clear description)
+  if (name !== undefined && name.trim() !== "") {
+    workspace.name = name;
+  }
+  if (description !== undefined) {
+    workspace.description = description;
+  }
   await workspace.save();
 
   return {
@@ -330,33 +342,66 @@ export const deleteWorkspaceService = async (
     throw new NotFoundException("User not found");
   }
 
-  await ProjectModel.deleteMany({ workspace: workspace._id });
-  await TaskModel.deleteMany({ workspace: workspace._id });
-  await CommentModel.deleteMany({ workspace: workspace._id });
-  await NotificationModel.deleteMany({ workspaceId: workspace._id });
-  await TeamModel.deleteMany({ workspaceId: workspace._id });
-  await AssociationModel.deleteMany({ workspaceId: workspace._id });
-  await WorkspaceInvitation.deleteMany({ workspaceId: workspace._id });
-  await MemberModel.deleteMany({
+  // Collect all member userIds before deleting memberships for cache & active-workspace cleanup
+  const workspaceMembers = await MemberModel.find({
     workspaceId: workspace._id,
+  }).select("userId");
+  const affectedUserIds = Array.from(
+    new Set(workspaceMembers.map((m) => m.userId?.toString()).filter(Boolean))
+  );
+
+  await runInTransaction(async (session) => {
+    const opts = session ? { session } : undefined;
+    await ProjectModel.deleteMany({ workspace: workspace._id }, opts);
+    await TaskModel.deleteMany({ workspace: workspace._id }, opts);
+    await TaskCounterModel.deleteMany({ workspace: workspace._id }, opts);
+    await CommentModel.deleteMany({ workspace: workspace._id }, opts);
+    await NotificationModel.deleteMany({ workspace: workspace._id }, opts);
+    await TeamModel.deleteMany({ workspaceId: workspace._id }, opts);
+    await AssociationModel.deleteMany({ workspaceId: workspace._id }, opts);
+    await WorkspaceInvitation.deleteMany({ workspaceId: workspace._id }, opts);
+    await MeetingActionItemModel.deleteMany({ workspaceId: workspace._id }, opts);
+    await MeetingActivityModel.deleteMany({ workspaceId: workspace._id }, opts);
+    await MeetingMinutesModel.deleteMany({ workspaceId: workspace._id }, opts);
+    await MeetingTopicModel.deleteMany({ workspaceId: workspace._id }, opts);
+    await MeetingParticipantModel.deleteMany({ workspaceId: workspace._id }, opts);
+    await MeetingModel.deleteMany({ workspaceId: workspace._id }, opts);
+    await MemberModel.deleteMany({ workspaceId: workspace._id }, opts);
+
+    // Clear currentWorkspace for all other affected users pointing at the deleted workspace
+    await UserModel.updateMany(
+      { _id: { $ne: user._id }, currentWorkspace: workspace._id },
+      { $set: { currentWorkspace: null } },
+      opts
+    );
+
+    if (user?.currentWorkspace?.equals(workspaceId)) {
+      const memberWorkspace = await MemberModel.findOne(
+        { userId },
+        null,
+        opts
+      );
+      user.currentWorkspace = memberWorkspace
+        ? memberWorkspace.workspaceId
+        : null;
+
+      await user.save(opts);
+    }
+
+    await workspace.deleteOne(opts);
   });
 
-  if (user?.currentWorkspace?.equals(workspaceId)) {
-    const memberWorkspace = await MemberModel.findOne({ userId });
-    user.currentWorkspace = memberWorkspace
-      ? memberWorkspace.workspaceId
-      : null;
-
-    await user.save();
-  }
-
-  await workspace.deleteOne();
-
-  await deleteCache(
+  const keysToDelete = [
     REDIS_KEYS.WORKSPACE_EXISTS(workspaceId),
     REDIS_KEYS.WORKSPACE_ANALYTICS(workspaceId),
-    REDIS_KEYS.WORKSPACE_MEMBERS(workspaceId)
-  );
+    REDIS_KEYS.WORKSPACE_MEMBERS(workspaceId),
+    ...affectedUserIds.flatMap((uid) => [
+      REDIS_KEYS.WORKSPACE_MEMBER_ROLE(workspaceId, uid),
+      REDIS_KEYS.USER_SESSION(uid),
+      REDIS_KEYS.USER_PROFILE(uid),
+    ]),
+  ];
+  await deleteCache(...keysToDelete);
 
   return {
     currentWorkspace: user.currentWorkspace,

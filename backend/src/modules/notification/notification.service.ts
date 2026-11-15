@@ -22,7 +22,7 @@ import {
   sendAllNotificationsReadViaSocket,
   sendNotificationDeletedViaSocket,
 } from "./notification.socket";
-import { sendEmail } from "../../config/sendMail";
+import { sendEmail, escapeHtml } from "../../config/sendMail";
 import { GetNotificationsQuery } from "./notification.validation";
 import { redis } from "../../redis/redis.service";
 import { REDIS_KEYS } from "../../redis/redis.keys";
@@ -225,22 +225,25 @@ export class NotificationService {
     );
 
     // Deliver via real-time WebSocket
+    const wsIdStr = notification.workspace?.toString() ?? data.workspaceId ?? null;
     sendNotificationViaSocket(data.recipient, payload);
-    sendUnreadCountViaSocket(data.recipient, unreadCount);
+    sendUnreadCountViaSocket(data.recipient, unreadCount, wsIdStr);
 
     // Optional email delivery
     if (data.sendEmail || data.priority === NotificationPriorityEnum.URGENT) {
       try {
         const user = await UserModel.findById(data.recipient);
         if (user?.email) {
+          const safeTitle = escapeHtml(data.title);
+          const safeMessage = escapeHtml(data.message);
           await sendEmail({
             to: user.email,
             subject: `[TaskNova] ${data.title}`,
             text: data.message,
             html: `
               <div style="font-family: sans-serif; padding: 20px; line-height: 1.5; color: #333;">
-                <h2 style="color: #4f46e5;">${data.title}</h2>
-                <p>${data.message}</p>
+                <h2 style="color: #4f46e5;">${safeTitle}</h2>
+                <p>${safeMessage}</p>
                 <hr style="border: 0; border-top: 1px solid #eee; margin: 20px 0;" />
                 <p style="font-size: 12px; color: #777;">
                   You received this notification from your TaskNova workspace.
@@ -291,8 +294,9 @@ export class NotificationService {
           data.workspaceId
         );
 
+        const docWsId = doc.workspace?.toString() ?? data.workspaceId ?? null;
         sendNotificationViaSocket(recipientId, doc);
-        sendUnreadCountViaSocket(recipientId, unreadCount);
+        sendUnreadCountViaSocket(recipientId, unreadCount, docWsId);
       })
     );
 
@@ -375,20 +379,21 @@ export class NotificationService {
       throw new NotFoundException("Notification not found");
     }
 
-    if (!notification.isRead) {
+    const wsIdStr = notification.workspace?.toString() ?? null;
+    const wasUnread = !notification.isRead;
+    if (wasUnread) {
       notification.isRead = true;
       notification.readAt = new Date();
       await notification.save();
     }
 
-    const unreadCount = await this.decrementUnreadCount(
-      userId,
-      notification.workspace?.toString()
-    );
+    const unreadCount = wasUnread
+      ? await this.decrementUnreadCount(userId, wsIdStr ?? undefined)
+      : await this.getCachedOrDbUnreadCount(userId, wsIdStr ?? undefined);
 
     // Notify client through socket
-    sendNotificationReadViaSocket(userId, notificationId, unreadCount);
-    sendUnreadCountViaSocket(userId, unreadCount);
+    sendNotificationReadViaSocket(userId, notificationId, unreadCount, wsIdStr);
+    sendUnreadCountViaSocket(userId, unreadCount, wsIdStr);
 
     return {
       success: true,
@@ -420,8 +425,8 @@ export class NotificationService {
     await this.resetUnreadCount(userId, workspaceId);
 
     // Emit socket event
-    sendAllNotificationsReadViaSocket(userId);
-    sendUnreadCountViaSocket(userId, 0);
+    sendAllNotificationsReadViaSocket(userId, workspaceId ?? null);
+    sendUnreadCountViaSocket(userId, 0, workspaceId ?? null);
 
     return {
       success: true,
@@ -460,8 +465,14 @@ export class NotificationService {
       );
     }
 
-    sendNotificationDeletedViaSocket(userId, notificationId, unreadCount);
-    sendUnreadCountViaSocket(userId, unreadCount);
+    const wsIdStr = notification.workspace?.toString() ?? null;
+    sendNotificationDeletedViaSocket(
+      userId,
+      notificationId,
+      unreadCount,
+      wsIdStr
+    );
+    sendUnreadCountViaSocket(userId, unreadCount, wsIdStr);
 
     return {
       success: true,
@@ -486,8 +497,8 @@ export class NotificationService {
 
     await this.resetUnreadCount(userId, workspaceId);
 
-    sendAllNotificationsReadViaSocket(userId);
-    sendUnreadCountViaSocket(userId, 0);
+    sendAllNotificationsReadViaSocket(userId, workspaceId ?? null);
+    sendUnreadCountViaSocket(userId, 0, workspaceId ?? null);
 
     return {
       success: true,

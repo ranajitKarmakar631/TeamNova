@@ -57,7 +57,7 @@ export default function EditProjectForm(props: {
     name: z.string().trim().min(1, {
       message: "Project title is required",
     }),
-    description: z.string().trim(),
+    description: z.string().trim().optional().default(""),
   });
 
   const { mutate, isPending } = useUpdateProjectMutation();
@@ -74,7 +74,7 @@ export default function EditProjectForm(props: {
     if (project) {
       setEmoji(project.emoji);
       form.setValue("name", project.name);
-      form.setValue("description", project.description);
+      form.setValue("description", project.description || "");
 
       const initialTeamIds: string[] = [];
       if (Array.isArray((project as any).teams)) {
@@ -229,7 +229,13 @@ export default function EditProjectForm(props: {
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-primary/10 text-primary border border-primary/20"
                         >
                           <Users className="w-3 h-3" />
-                          <span>{team ? team.name : id}</span>
+                          <span>
+                            {team
+                              ? team.name
+                              : isLoadingTeams
+                              ? "Loading..."
+                              : "Assigned team"}
+                          </span>
                           <button
                             type="button"
                             onClick={() =>
@@ -269,13 +275,22 @@ export default function EditProjectForm(props: {
                     />
                   </SelectTrigger>
                   <SelectContent>
-                    {teams
-                      .filter((t) => !selectedTeamIds.includes(t._id))
-                      .map((t) => (
-                        <SelectItem key={t._id} value={t._id}>
-                          {t.name}
-                        </SelectItem>
-                      ))}
+                    {teams.filter((t) => !selectedTeamIds.includes(t._id))
+                      .length === 0 ? (
+                      <SelectItem value="__none_available__" disabled>
+                        {teams.length === 0
+                          ? "No teams available"
+                          : "All workspace teams already assigned"}
+                      </SelectItem>
+                    ) : (
+                      teams
+                        .filter((t) => !selectedTeamIds.includes(t._id))
+                        .map((t) => (
+                          <SelectItem key={t._id} value={t._id}>
+                            {t.name}
+                          </SelectItem>
+                        ))
+                    )}
                   </SelectContent>
                 </Select>
               </div>

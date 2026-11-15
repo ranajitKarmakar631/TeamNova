@@ -32,6 +32,15 @@ export const useUpdateTaskMutation = (
         queryClient.invalidateQueries({
           queryKey: projectKeys.overview(variables.projectId),
         });
+        queryClient.invalidateQueries({
+          queryKey: ["project-members", variables.projectId],
+        });
+        queryClient.invalidateQueries({
+          queryKey: ["project-teams", variables.projectId],
+        });
+        queryClient.invalidateQueries({
+          queryKey: ["project-member-tasks", variables.projectId],
+        });
       }
       queryClient.invalidateQueries({
         queryKey: workspaceKeys.analytics(variables.workspaceId),
@@ -42,4 +51,3 @@ export const useUpdateTaskMutation = (
 };
 
 export const useEditTaskMutation = useUpdateTaskMutation;
-

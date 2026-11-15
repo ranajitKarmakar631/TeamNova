@@ -1,28 +1,37 @@
 import { Request, Response } from "express";
 import { asyncHandler } from "../../common/middlewares/asyncHandler.middleware";
-import { loginSchema, registerSchema } from "./auth.validation";
 import { HTTPSTATUS } from "../../config/http.config";
+import { loginSchema, registerSchema } from "./auth.validation";
 import {
   loginUserService,
   logoutUserService,
   refreshTokenService,
   registerUserService,
 } from "./auth.service";
-import { clearAuthCookies, setAuthCookies } from "../../common/utils/jwt";
+import {
+  clearAuthCookies,
+  setAuthCookies,
+  verifyAccessToken,
+} from "../../common/utils/jwt";
+import { redis } from "../../redis/redis.service";
+import { REDIS_KEYS, REDIS_TTL } from "../../redis/redis.keys";
+import { logger } from "../../common/utils/logger";
 
 export const registerUserController = asyncHandler(
   async (req: Request, res: Response) => {
-    console.log("This is you body", req.body);
     const body = registerSchema.parse({
       ...req.body,
     });
 
-    const result = await registerUserService(body);
+    const result = await registerUserService(body, {
+      userAgent: req.get("user-agent") ?? null,
+      ipAddress: req.ip ?? null,
+    });
 
     setAuthCookies(res, result.accessToken, result.refreshToken);
 
     return res.status(HTTPSTATUS.CREATED).json({
-      message: "User created successfully",
+      message: "User registered successfully",
       user: result.user,
       accessToken: result.accessToken,
       refreshToken: result.refreshToken,
@@ -32,11 +41,14 @@ export const registerUserController = asyncHandler(
 
 export const loginController = asyncHandler(
   async (req: Request, res: Response) => {
-    const body = loginSchema.parse({
-      ...req.body,
-    });
+    const body = loginSchema.parse(req.body);
 
-    const result = await loginUserService(body);
+    console.log("this is your inout" , body)
+
+    const result = await loginUserService(body, {
+      userAgent: req.get("user-agent") ?? null,
+      ipAddress: req.ip ?? null,
+    });
 
     setAuthCookies(res, result.accessToken, result.refreshToken);
 
@@ -56,7 +68,10 @@ export const refreshTokenController = asyncHandler(
       req.body?.refreshToken ||
       (req.headers["x-refresh-token"] as string);
 
-    const result = await refreshTokenService(refreshToken);
+    const result = await refreshTokenService(refreshToken, {
+      userAgent: req.get("user-agent") ?? null,
+      ipAddress: req.ip ?? null,
+    });
 
     setAuthCookies(res, result.accessToken, result.refreshToken);
 
@@ -69,9 +84,6 @@ export const refreshTokenController = asyncHandler(
   }
 );
 
-import { redis } from "../../redis/redis.service";
-import { REDIS_KEYS, REDIS_TTL } from "../../redis/redis.keys";
-
 export const logOutController = asyncHandler(
   async (req: Request, res: Response) => {
     let accessToken = req.cookies?.accessToken;
@@ -79,11 +91,27 @@ export const logOutController = asyncHandler(
       accessToken = req.headers.authorization.split(" ")[1];
     }
 
+    let resolvedUserId = req.user?._id?.toString();
+
     if (accessToken) {
+      if (!resolvedUserId) {
+        try {
+          const decoded = verifyAccessToken(accessToken);
+          resolvedUserId = decoded.userId;
+        } catch {
+          // Expired or invalid token still gets blacklisted
+        }
+      }
+
       try {
-        await redis.set(REDIS_KEYS.TOKEN_BLACKLIST(accessToken), "1", "EX", REDIS_TTL.SESSION);
+        await redis.set(
+          REDIS_KEYS.TOKEN_BLACKLIST(accessToken),
+          "1",
+          "EX",
+          REDIS_TTL.SESSION
+        );
       } catch (err) {
-        console.warn("[Redis] Failed to blacklist token:", err);
+        logger.warn("redis_token_blacklist_failed", { error: err });
       }
     }
 
@@ -94,13 +122,13 @@ export const logOutController = asyncHandler(
 
     await logoutUserService({
       refreshToken,
-      userId: req.user?._id?.toString(),
+      userId: resolvedUserId,
     });
 
     clearAuthCookies(res);
 
-    return res.status(HTTPSTATUS.OK).json({
-      message: "Logged out successfully",
-    });
+    return res
+      .status(HTTPSTATUS.OK)
+      .json({ message: "Logged out successfully" });
   }
 );

@@ -101,8 +101,27 @@ export const MeetingCalendarView: React.FC<MeetingCalendarViewProps> = ({
 
   const handleToday = () => setCurrentDate(new Date());
 
-  // Hours for grid (9 AM to 7 PM)
-  const hours = Array.from({ length: 11 }, (_, i) => i + 9);
+  // Hours for grid (7 AM to 10 PM)
+  const hours = Array.from({ length: 16 }, (_, i) => i + 7);
+
+  // Build accurate calendar cells for the current month (leading/trailing days included)
+  const monthCells = useMemo(() => {
+    const year = currentDate.getFullYear();
+    const month = currentDate.getMonth();
+    const firstOfMonth = new Date(year, month, 1);
+    const startOffset = firstOfMonth.getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const totalCells = Math.ceil((startOffset + daysInMonth) / 7) * 7;
+
+    return Array.from({ length: totalCells }, (_, idx) => {
+      const date = new Date(year, month, 1 - startOffset + idx);
+      return {
+        date,
+        inCurrentMonth: date.getMonth() === month,
+        isToday: date.toDateString() === new Date().toDateString(),
+      };
+    });
+  }, [currentDate]);
 
   // Generate days for week view
   const weekDays = useMemo(() => {
@@ -253,6 +272,43 @@ export const MeetingCalendarView: React.FC<MeetingCalendarViewProps> = ({
               })}
             </div>
 
+            {/* Off-hours strip (before 7 AM or 11 PM+) */}
+            {meetings.some((m) => {
+              const h = new Date(m.startAt).getHours();
+              return h < 7 || h > 22;
+            }) && (
+              <div className="grid grid-cols-8 divide-x border-b bg-amber-50/30 dark:bg-amber-950/10 text-xs">
+                <div className="p-2 text-[10px] font-semibold text-muted-foreground text-center">
+                  Early / Late
+                </div>
+                {weekDays.map((day, dIdx) => {
+                  const offHourMeetings = meetings.filter((m) => {
+                    const mStart = new Date(m.startAt);
+                    const h = mStart.getHours();
+                    return (
+                      mStart.toDateString() === day.toDateString() &&
+                      (h < 7 || h > 22)
+                    );
+                  });
+                  return (
+                    <div key={dIdx} className="p-1 space-y-1">
+                      {offHourMeetings.map((sm) => (
+                        <div
+                          key={sm._id}
+                          onClick={() => onSelectMeeting(sm._id)}
+                          className={`p-1.5 rounded border text-[11px] cursor-pointer ${getMeetingColor(
+                            sm.audience
+                          )}`}
+                        >
+                          <p className="font-semibold truncate">{sm.title}</p>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
             {/* Time Slots Grid */}
             <div className="divide-y divide-border/60">
               {hours.map((hour) => {
@@ -323,38 +379,54 @@ export const MeetingCalendarView: React.FC<MeetingCalendarViewProps> = ({
             </div>
 
             <div className="grid grid-cols-7 divide-x divide-y border-b text-xs min-h-[360px]">
-              {Array.from({ length: 35 }).map((_, idx) => {
-                const dayNum = idx + 1;
+              {monthCells.map((cell, idx) => {
                 const matchingMeetings = meetings.filter((m) => {
                   const start = new Date(m.startAt);
-                  return start.getDate() === dayNum && start.getMonth() === currentDate.getMonth();
+                  return (
+                    start.getFullYear() === cell.date.getFullYear() &&
+                    start.getMonth() === cell.date.getMonth() &&
+                    start.getDate() === cell.date.getDate()
+                  );
                 });
 
                 return (
-                  <div key={idx} className="p-2 min-h-[90px] space-y-1 hover:bg-muted/10">
-                    <span className="font-semibold text-muted-foreground block text-right">
-                      {dayNum <= 31 ? dayNum : ""}
+                  <div
+                    key={idx}
+                    className={`p-2 min-h-[96px] space-y-1 transition-colors ${
+                      cell.inCurrentMonth
+                        ? "hover:bg-muted/10"
+                        : "bg-muted/20 text-muted-foreground/60"
+                    } ${cell.isToday ? "bg-primary/5" : ""}`}
+                  >
+                    <span
+                      className={`font-semibold block text-right ${
+                        cell.isToday
+                          ? "text-primary font-bold"
+                          : cell.inCurrentMonth
+                          ? "text-foreground"
+                          : "text-muted-foreground/60"
+                      }`}
+                    >
+                      {cell.date.getDate()}
                     </span>
-                    {dayNum <= 31 && (
-                      <div className="space-y-1">
-                        {matchingMeetings.slice(0, 2).map((m) => (
-                          <div
-                            key={m._id}
-                            onClick={() => onSelectMeeting(m._id)}
-                            className={`p-1 rounded text-[11px] truncate border cursor-pointer ${getMeetingColor(
-                              m.audience
-                            )}`}
-                          >
-                            {m.title}
-                          </div>
-                        ))}
-                        {matchingMeetings.length > 2 && (
-                          <span className="text-[10px] text-muted-foreground">
-                            +{matchingMeetings.length - 2} more
-                          </span>
-                        )}
-                      </div>
-                    )}
+                    <div className="space-y-1">
+                      {matchingMeetings.slice(0, 2).map((m) => (
+                        <div
+                          key={m._id}
+                          onClick={() => onSelectMeeting(m._id)}
+                          className={`p-1 rounded text-[11px] truncate border cursor-pointer ${getMeetingColor(
+                            m.audience
+                          )}`}
+                        >
+                          {m.title}
+                        </div>
+                      ))}
+                      {matchingMeetings.length > 2 && (
+                        <span className="text-[10px] text-muted-foreground">
+                          +{matchingMeetings.length - 2} more
+                        </span>
+                      )}
+                    </div>
                   </div>
                 );
               })}

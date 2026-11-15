@@ -20,7 +20,19 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import Logo from "@/components/logo";
-import GoogleOauthButton from "@/components/auth/google-oauth-button";
+import GoogleOauthButton, {
+  isGoogleOAuthEnabled,
+} from "@/components/auth/google-oauth-button";
+
+function getSafeReturnUrl(raw: string | null): string | null {
+  if (!raw) return null;
+  try {
+    const decoded = decodeURIComponent(raw);
+    return decoded.startsWith("/") && !decoded.startsWith("//") ? decoded : null;
+  } catch {
+    return null;
+  }
+}
 import { useLoginMutation } from "@/features/auth";
 import { toast } from "@/hooks/use-toast";
 import { Loader } from "lucide-react";
@@ -35,9 +47,9 @@ const SignIn = () => {
 
   const formSchema = z.object({
     email: z.string().trim().email("Invalid email address").min(1, {
-      message: "Workspace name is required",
+      message: "Email is required",
     }),
-    password: z.string().trim().min(1, {
+    password: z.string().min(1, {
       message: "Password is required",
     }),
   });
@@ -56,19 +68,21 @@ const SignIn = () => {
     mutate(values, {
       onSuccess: (data) => {
         const user = data.user;
-        const decodedUrl = returnUrl ? decodeURIComponent(returnUrl) : null;
+        const safeReturnUrl = getSafeReturnUrl(returnUrl);
         const currentWorkspace = user?.currentWorkspace;
         const workspaceId =
           typeof currentWorkspace === "string"
             ? currentWorkspace
             : (currentWorkspace as any)?._id;
 
-        // if user do not have any workspace then redirect to CREATE_WORKSPACE
-        // if user have workspace then redirect to /workspace/:workspaceId
+        if (safeReturnUrl) {
+          navigate(safeReturnUrl);
+          return;
+        }
         if (!workspaceId) {
           navigate(PROTECTED_ROUTES.CREATE_WORKSPACE);
         } else {
-          navigate(decodedUrl || `/workspace/${workspaceId}`);
+          navigate(`/workspace/${workspaceId}`);
         }
       },
       onError: (error) => {
@@ -103,14 +117,18 @@ const SignIn = () => {
               <Form {...form}>
                 <form onSubmit={form.handleSubmit(onSubmit)}>
                   <div className="grid gap-6">
-                    <div className="flex flex-col gap-4">
-                      <GoogleOauthButton label="Login" />
-                    </div>
-                    <div className="relative text-center text-sm after:absolute after:inset-0 after:top-1/2 after:z-0 after:flex after:items-center after:border-t after:border-border">
-                      <span className="relative z-10 bg-background px-2 text-muted-foreground">
-                        Or continue with
-                      </span>
-                    </div>
+                    {isGoogleOAuthEnabled && (
+                      <>
+                        <div className="flex flex-col gap-4">
+                          <GoogleOauthButton label="Login" />
+                        </div>
+                        <div className="relative text-center text-sm after:absolute after:inset-0 after:top-1/2 after:z-0 after:flex after:items-center after:border-t after:border-border">
+                          <span className="relative z-10 bg-background px-2 text-muted-foreground">
+                            Or continue with
+                          </span>
+                        </div>
+                      </>
+                    )}
                     <div className="grid gap-3">
                       <div className="grid gap-2">
                         <FormField
@@ -176,7 +194,11 @@ const SignIn = () => {
                     <div className="text-center text-sm">
                       Don&apos;t have an account?{" "}
                       <Link
-                        to="/sign-up"
+                        to={
+                          returnUrl
+                            ? `/sign-up?returnUrl=${encodeURIComponent(returnUrl)}`
+                            : "/sign-up"
+                        }
                         className="underline underline-offset-4"
                       >
                         Sign up

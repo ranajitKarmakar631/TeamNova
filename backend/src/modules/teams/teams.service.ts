@@ -12,6 +12,7 @@ import {
   AssociationScope,
   WorkspaceRoles,
 } from "../../common/enums/association.enum";
+import { escapeRegExp } from "../../common/utils/regex";
 import MemberModel from "../member/member.model";
 import { resolveMember } from "../association/association.service";
 
@@ -188,9 +189,16 @@ export class TeamService {
       query.status = { $in: filters.status };
     }
 
+    const andConditions: Record<string, any>[] = [];
+
     if (filters.keyword && filters.keyword.trim() !== "") {
-      const keywordRegex = { $regex: filters.keyword.trim(), $options: "i" };
-      query.$or = [{ name: keywordRegex }, { description: keywordRegex }];
+      const keywordRegex = {
+        $regex: escapeRegExp(filters.keyword.trim()),
+        $options: "i",
+      };
+      andConditions.push({
+        $or: [{ name: keywordRegex }, { description: keywordRegex }],
+      });
     }
 
     // Requirement 1: workspace members (EMPLOYEE) can only view their assigned teams
@@ -212,17 +220,25 @@ export class TeamService {
         }).select("scopeId");
 
         const teamIds = teamAssocs.map((a) => a.scopeId);
-        query.$or = [
-          { _id: { $in: teamIds } },
-          { createdBy: filters.userId },
-        ];
+        andConditions.push({
+          $or: [
+            { _id: { $in: teamIds } },
+            { createdBy: filters.userId },
+          ],
+        });
       } else {
         query.createdBy = filters.userId;
       }
     }
 
-    const pageSize = pagination.pageSize || 10;
-    const pageNumber = pagination.pageNumber || 1;
+    if (andConditions.length === 1) {
+      Object.assign(query, andConditions[0]);
+    } else if (andConditions.length > 1) {
+      query.$and = andConditions;
+    }
+
+    const pageSize = Math.min(Math.max(pagination.pageSize || 10, 1), 100);
+    const pageNumber = Math.max(pagination.pageNumber || 1, 1);
     const skip = (pageNumber - 1) * pageSize;
 
     const [totalCount, rawTeams] = await Promise.all([

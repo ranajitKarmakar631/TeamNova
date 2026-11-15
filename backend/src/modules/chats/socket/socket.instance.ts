@@ -8,10 +8,22 @@ import { config } from "../../../config/app.config";
 let io: SocketIoServer | null = null;
 let service: SocketService | null = null;
 
+function getAllowedOrigins(): string[] {
+  const raw =
+    config.FRONTEND_ORIGIN ||
+    process.env.FRONTEND_URL ||
+    "http://localhost:3000";
+  return raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 export const initSocket = (httpServer: HttpServer) => {
+  const allowedOrigins = getAllowedOrigins();
   io = new SocketIoServer(httpServer, {
     cors: {
-      origin: config.FRONTEND_ORIGIN || process.env.FRONTEND_URL || "http://localhost:3000",
+      origin: allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins,
       credentials: true,
     },
   });
@@ -35,4 +47,13 @@ export const getSocketService = (): SocketService => {
     throw new Error("SocketService not initialized");
   }
   return service;
+};
+
+export const closeSocket = async (): Promise<void> => {
+  if (!io) return;
+  await new Promise<void>((resolve) => {
+    io!.close(() => resolve());
+  });
+  io = null;
+  service = null;
 };

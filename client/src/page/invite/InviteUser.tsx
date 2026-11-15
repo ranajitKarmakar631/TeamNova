@@ -26,7 +26,12 @@ const InviteUser = () => {
   const { data: authData, isPending: isAuthPending } = useAuth();
   const user = authData?.user;
 
-  const { data: inviteDetails } = useInviteDetailsQuery(inviteCode);
+  const {
+    data: inviteDetails,
+    isPending: isInvitePending,
+    isError: isInviteError,
+    error: inviteError,
+  } = useInviteDetailsQuery(inviteCode);
 
   const { mutate, isPending: isLoading } = useJoinWorkspaceMutation();
 
@@ -80,8 +85,20 @@ const InviteUser = () => {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              {isAuthPending ? (
+              {isAuthPending || isInvitePending ? (
                 <Loader className="!w-11 !h-11 animate-spin place-self-center flex" />
+              ) : isInviteError ? (
+                <div className="text-center space-y-4 py-3">
+                  <p className="text-sm text-destructive">
+                    {(inviteError as { message?: string })?.message ||
+                      "This invitation link is invalid, expired, or has been revoked."}
+                  </p>
+                  <Link to="/" className="inline-block w-full">
+                    <Button variant="outline" className="w-full">
+                      Return to Sign In
+                    </Button>
+                  </Link>
+                </div>
               ) : (
                 <div>
                   {user ? (

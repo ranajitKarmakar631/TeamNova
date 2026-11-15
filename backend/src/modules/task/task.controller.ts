@@ -97,14 +97,20 @@ export const getAllTasksController = asyncHandler(
     };
 
     const pagination = {
-      pageSize: parseInt(req.query.pageSize as string) || 10,
-      pageNumber: parseInt(req.query.pageNumber as string) || 1,
+      pageSize: Math.min(Math.max(parseInt(req.query.pageSize as string) || 10, 1), 100),
+      pageNumber: Math.max(parseInt(req.query.pageNumber as string) || 1, 1),
     };
 
     const { role } = await getMemberRoleInWorkspace(userId, workspaceId);
     roleGuard(role, [Permissions.TASK_READ]);
 
-    const result = await getAllTasksService(workspaceId, filters, pagination);
+    const result = await getAllTasksService(
+      workspaceId,
+      filters,
+      pagination,
+      userId?.toString(),
+      role
+    );
 
     return res.status(HTTPSTATUS.OK).json({
       message: "All tasks fetched successfully",
@@ -124,7 +130,13 @@ export const getTaskByIdController = asyncHandler(
     const { role } = await getMemberRoleInWorkspace(userId, workspaceId);
     roleGuard(role, [Permissions.TASK_READ]);
 
-    const task = await getTaskByIdService(workspaceId, projectId, taskId);
+    const task = await getTaskByIdService(
+      workspaceId,
+      projectId,
+      taskId,
+      userId?.toString(),
+      role
+    );
 
     return res.status(HTTPSTATUS.OK).json({
       message: "Task fetched successfully",
@@ -141,9 +153,8 @@ export const deleteTaskController = asyncHandler(
     const workspaceId = workspaceIdSchema.parse(req.params.workspaceId);
 
     const { role } = await getMemberRoleInWorkspace(userId, workspaceId);
-    roleGuard(role, [Permissions.TASK_DELETE]);
 
-    await deleteTaskService(workspaceId, taskId);
+    await deleteTaskService(workspaceId, taskId, userId?.toString(), role);
 
     return res.status(HTTPSTATUS.OK).json({
       message: "Task deleted successfully",

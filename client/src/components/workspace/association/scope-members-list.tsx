@@ -110,7 +110,14 @@ export const ScopeMembersList = ({
   const debouncedSearch = useDebounce(searchQuery, 400);
 
   // Queries (with debounced search performed on the backend)
-  const { data: scopeData, isLoading: isScopeLoading, isFetching: isScopeFetching } = useGetScopeMembers({
+  const {
+    data: scopeData,
+    isLoading: isScopeLoading,
+    isError: isScopeError,
+    error: scopeError,
+    refetch: refetchScopeMembers,
+    isFetching: isScopeFetching,
+  } = useGetScopeMembers({
     workspaceId,
     scopeType,
     scopeId,
@@ -145,8 +152,18 @@ export const ScopeMembersList = ({
     MEMBER: 0,
   };
 
-  // Determine permissions
-  const currentUserWorkspaceRole = workspace?.role?.name?.toUpperCase();
+  // Determine permissions from current workspace membership
+  const currentUserWorkspaceMember = workspace?.members?.find(
+    (m: { userId?: string | { _id?: string } }) => {
+      const uid =
+        typeof m.userId === "object" && m.userId !== null
+          ? m.userId._id
+          : m.userId;
+      return String(uid) === String(user?._id);
+    }
+  );
+  const currentUserWorkspaceRole =
+    currentUserWorkspaceMember?.role?.name?.toUpperCase();
   const isWorkspaceAdminOrOwner =
     currentUserWorkspaceRole === WorkspaceRoles.OWNER ||
     currentUserWorkspaceRole === WorkspaceRoles.ADMIN ||
@@ -166,7 +183,11 @@ export const ScopeMembersList = ({
   const isScopeHeadOrLead =
     userAssociation?.role === AssociationRoles.HEAD ||
     userAssociation?.role === AssociationRoles.LEAD;
-  const isScopeCreator = (scopeData as any)?.createdBy === user?._id;
+  const scopeCreatedBy =
+    scopeData && "createdBy" in scopeData
+      ? (scopeData as { createdBy?: string }).createdBy
+      : undefined;
+  const isScopeCreator = Boolean(scopeCreatedBy && scopeCreatedBy === user?._id);
 
   const canManageMembers =
     !readOnly && (isWorkspaceAdminOrOwner || isScopeHeadOrLead || isScopeCreator);
@@ -335,6 +356,22 @@ export const ScopeMembersList = ({
         {isScopeLoading ? (
           <div className="flex items-center justify-center py-12">
             <Loader className="w-6 h-6 animate-spin text-muted-foreground" />
+          </div>
+        ) : isScopeError ? (
+          <div className="text-center py-10 px-4 space-y-2">
+            <p className="text-sm font-medium text-destructive">
+              Failed to load {scopeType.toLowerCase()} members
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {(scopeError as Error)?.message || "Please try again."}
+            </p>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => refetchScopeMembers()}
+            >
+              Retry
+            </Button>
           </div>
         ) : members.length === 0 ? (
           <div className="text-center py-10 px-4">

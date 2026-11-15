@@ -35,5 +35,8 @@ const memberSchema = new Schema<MemberDocument>(
   }
 );
 
+memberSchema.index({ workspaceId: 1, userId: 1 }, { unique: true });
+memberSchema.index({ userId: 1 });
+
 const MemberModel = mongoose.model<MemberDocument>("Member", memberSchema);
 export default MemberModel;

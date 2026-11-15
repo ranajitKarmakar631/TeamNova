@@ -9,28 +9,41 @@ interface CreateTaskDialogProps {
   projectId?: string;
   defaultStatus?: TaskStatusEnumType;
   trigger?: React.ReactNode;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
 const CreateTaskDialog = (props: CreateTaskDialogProps) => {
-  const [isOpen, setIsOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isControlled = props.open !== undefined;
+  const isOpen = isControlled ? Boolean(props.open) : internalOpen;
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!isControlled) {
+      setInternalOpen(nextOpen);
+    }
+    props.onOpenChange?.(nextOpen);
+  };
 
   const onClose = () => {
-    setIsOpen(false);
+    handleOpenChange(false);
   };
 
   return (
     <div>
-      <Dialog modal={true} open={isOpen} onOpenChange={setIsOpen}>
+      <Dialog modal={true} open={isOpen} onOpenChange={handleOpenChange}>
         {props.trigger ? (
-          <DialogTrigger asChild>{props.trigger}</DialogTrigger>
-        ) : (
+          isControlled ? null : (
+            <DialogTrigger asChild>{props.trigger}</DialogTrigger>
+          )
+        ) : !isControlled ? (
           <DialogTrigger asChild>
             <Button className="h-9 gap-1.5 font-medium shadow-sm">
               <Plus className="h-4 w-4" />
               New Task
             </Button>
           </DialogTrigger>
-        )}
+        ) : null}
         <DialogContent className="sm:max-w-lg max-h-auto my-5 border-0">
           <CreateTaskForm
             projectId={props.projectId}

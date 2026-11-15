@@ -1,4 +1,5 @@
 import { CustomError } from "./api-error";
+import { clearAppQueryCache } from "./query-client";
 import axios from "axios";
 
 const baseURL = import.meta.env.VITE_API_BASE_URL;
@@ -6,7 +7,7 @@ const baseURL = import.meta.env.VITE_API_BASE_URL;
 const options = {
   baseURL,
   withCredentials: true,
-  timeout: 10000,
+  timeout: 15000,
 };
 
 const API = axios.create(options);
@@ -58,20 +59,21 @@ API.interceptors.response.use(
           await axios.post(
             `${baseURL}/auth/refresh`,
             {},
-            { withCredentials: true }
+            { withCredentials: true, timeout: 15000 }
           );
           processQueue(null);
           return API(originalRequest);
         } catch (refreshError) {
           processQueue(refreshError);
 
-          // Prevent infinite reload loop: only redirect if not already on an auth page
+          // Prevent infinite reload loop: only redirect and clear cache if not already on an auth page
           const isAuthPage =
             window.location.pathname === "/" ||
             window.location.pathname.startsWith("/sign-up") ||
             window.location.pathname.startsWith("/google/oauth");
 
           if (!isAuthPage) {
+            clearAppQueryCache();
             window.location.href = "/";
           }
 

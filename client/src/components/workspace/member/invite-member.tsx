@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { useAuthContext } from "@/context/auth-provider";
 import { toast } from "@/hooks/use-toast";
@@ -16,8 +16,6 @@ import {
   X,
   Trash2,
   FileSpreadsheet,
-  CheckSquare,
-  Square,
   Sparkles,
 } from "lucide-react";
 import {
@@ -35,24 +33,11 @@ import {
   useRevokeInvitationMutation,
   useWorkspaceInvitationsQuery,
 } from "@/features/workspace";
-import { useProjectsQuery } from "@/features/project/hooks/use-projects";
 import { cn } from "@/lib/utils";
 import { format } from "date-fns";
 
 type ModeType = "email" | "link" | "csv";
 type FilterType = "all" | "pending" | "accepted" | "expired_revoked";
-
-interface ProjectOption {
-  id: string;
-  name: string;
-  selected: boolean;
-}
-
-const DEFAULT_PROJECT_OPTIONS: ProjectOption[] = [
-  { id: "tyt", name: "tyt", selected: true },
-  { id: "project-1", name: "project 1", selected: true },
-  { id: "ops-infra", name: "ops-infra", selected: false },
-];
 
 export const InviteMember = () => {
   const { workspace, workspaceLoading } = useAuthContext();
@@ -61,10 +46,7 @@ export const InviteMember = () => {
   const [activeMode, setActiveMode] = useState<ModeType>("email");
 
   // Multi-dispatch recipients
-  const [recipients, setRecipients] = useState<string[]>([
-    "alex.morgan@company.com",
-    "sarah.t@capsitech.com",
-  ]);
+  const [recipients, setRecipients] = useState<string[]>([]);
   const [recipientInput, setRecipientInput] = useState("");
 
   // Bulk CSV text
@@ -82,11 +64,6 @@ export const InviteMember = () => {
   const [linkMaxUses, setLinkMaxUses] = useState<string>("unlimited");
   const [generatedSecretLink, setGeneratedSecretLink] = useState<string>("");
 
-  // Pre-assigned project context
-  const [projectsState, setProjectsState] = useState<ProjectOption[]>(
-    DEFAULT_PROJECT_OPTIONS
-  );
-
   // Default onboarding link copy state
   const [defaultCopied, setDefaultCopied] = useState(false);
 
@@ -96,34 +73,14 @@ export const InviteMember = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 5;
 
-  // Dialogs for SOC2 info
+  // Dialogs for invite security details
   const [protocolDialogOpen, setProtocolDialogOpen] = useState(false);
   const [directoryDialogOpen, setDirectoryDialogOpen] = useState(false);
 
   // Workspace default invite URL
   const defaultInviteUrl = workspace?.inviteCode
     ? `${window.location.origin}/invite/workspace/${workspace.inviteCode}/join`
-    : `https://app.tasknova.io/join/${workspace?._id || "token"}`;
-
-  // Fetch actual projects in workspace to blend with defaults
-  const { data: projectsData } = useProjectsQuery(
-    { workspaceId: workspace?._id || "", pageSize: 15 },
-    { enabled: !!workspace?._id }
-  );
-
-  // Update projects list when real projects load
-  useEffect(() => {
-    if (projectsData?.projects && projectsData.projects.length > 0) {
-      const realProjects: ProjectOption[] = projectsData.projects.map(
-        (p: any, idx: number) => ({
-          id: p._id,
-          name: p.name,
-          selected: idx === 0, // default first one selected
-        })
-      );
-      setProjectsState(realProjects);
-    }
-  }, [projectsData?.projects]);
+    : "";
 
   // Query workspace invitations from API
   const {
@@ -132,7 +89,10 @@ export const InviteMember = () => {
     refetch: refetchInvitations,
   } = useWorkspaceInvitationsQuery(workspace?._id || "");
 
-  const apiInvitations: any[] = invitationsData?.invitations || [];
+  const apiInvitations = useMemo<any[]>(
+    () => invitationsData?.invitations || [],
+    [invitationsData?.invitations]
+  );
 
   // Mutations
   const { mutateAsync: sendEmailInviteAsync, isPending: isSendingEmail } =
@@ -260,13 +220,6 @@ export const InviteMember = () => {
     });
   };
 
-  // Toggle project pill
-  const toggleProject = (id: string) => {
-    setProjectsState((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, selected: !p.selected } : p))
-    );
-  };
-
   // Dispatch Action
   const handleDispatch = async () => {
     if (!workspace?._id) {
@@ -305,7 +258,7 @@ export const InviteMember = () => {
     }
 
     // Email Mode (Multi-dispatch)
-    let finalRecipients = [...recipients];
+    const finalRecipients = [...recipients];
     if (recipientInput.trim()) {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       const trimmed = recipientInput.trim().toLowerCase();
@@ -438,59 +391,7 @@ export const InviteMember = () => {
       });
     }
 
-    // Default sample data matching user's design screenshot
-    return [
-      {
-        id: "sample-1",
-        method: "LINK",
-        title: "Shareable Link #1",
-        tokenCode: "tok_sh_992a",
-        role: "Contributor",
-        timeline: "Exp: 14 Nov 2026",
-        status: "ACCEPTED" as const,
-        isPending: false,
-      },
-      {
-        id: "sample-2",
-        method: "LINK",
-        title: "Shareable Link #2",
-        tokenCode: "tok_sh_448f",
-        role: "Manager",
-        timeline: "Exp: 08 Nov 2026",
-        status: "ACCEPTED" as const,
-        isPending: false,
-      },
-      {
-        id: "sample-3",
-        method: "EMAIL",
-        title: "ranajit.karmakar@capsitech.com",
-        tokenCode: "Direct Mail Token",
-        role: "Contributor",
-        timeline: "Ended 07 Nov 2026",
-        status: "EXPIRED" as const,
-        isPending: false,
-      },
-      {
-        id: "sample-4",
-        method: "LINK",
-        title: "Shareable Link #3",
-        tokenCode: "tok_sh_110c",
-        role: "Contributor",
-        timeline: "Exp: 01 Nov 2026",
-        status: "ACCEPTED" as const,
-        isPending: false,
-      },
-      {
-        id: "sample-5",
-        method: "LINK",
-        title: "Shareable Link #4",
-        tokenCode: "tok_rev_008d",
-        role: "Contributor",
-        timeline: "Deactivated 17 Oct",
-        status: "REVOKED" as const,
-        isPending: false,
-      },
-    ];
+    return [];
   }, [apiInvitations]);
 
   // Counts for tabs
@@ -820,8 +721,8 @@ export const InviteMember = () => {
                         </span>
                       </div>
                       <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                        Unrestricted privilege. Workspace config, billing, SAML
-                        SSO &amp; webhooks.
+                        Unrestricted workspace privilege covering settings, members,
+                        teams, projects, and invitations.
                       </p>
                     </div>
                   </div>
@@ -851,35 +752,6 @@ export const InviteMember = () => {
                         )}
                       >
                         {item.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* PRE-ASSIGN PROJECT CONTEXT */}
-                <div className="space-y-2">
-                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 tracking-wide block">
-                    Pre-assign Project Context
-                  </label>
-                  <div className="flex flex-wrap gap-2">
-                    {projectsState.map((proj) => (
-                      <button
-                        key={proj.id}
-                        type="button"
-                        onClick={() => toggleProject(proj.id)}
-                        className={cn(
-                          "px-3 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-all",
-                          proj.selected
-                            ? "bg-white dark:bg-background border-slate-900 text-slate-900 dark:border-slate-100 dark:text-slate-100 shadow-2xs font-semibold"
-                            : "bg-slate-50/60 dark:bg-muted/30 border-slate-200 dark:border-border text-slate-600 dark:text-slate-400 hover:border-slate-300"
-                        )}
-                      >
-                        {proj.selected ? (
-                          <CheckSquare className="w-3.5 h-3.5 fill-black text-white dark:fill-white dark:text-black shrink-0" />
-                        ) : (
-                          <Square className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        )}
-                        <span>• {proj.name}</span>
                       </button>
                     ))}
                   </div>
@@ -1220,8 +1092,8 @@ export const InviteMember = () => {
               <div className="flex items-center gap-2.5">
                 <ShieldCheck className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
                 <span>
-                  All invitations use encrypted one-time verification tokens
-                  compliant with SOC2 Type II workspace policies.
+                  All invitations use SHA-256 hashed verification tokens with
+                  configurable expiration and revocation controls.
                 </span>
               </div>
               <div className="flex items-center gap-4 shrink-0">
@@ -1299,7 +1171,7 @@ export const InviteMember = () => {
               • <strong>Pre-authenticated Identity:</strong> Invitations dispatched to specific corporate domains cannot be transferred to unauthorized third-party accounts.
             </p>
             <p>
-              • <strong>Role Boundaries:</strong> Contributors are confined to assigned project scopes. Only Admins can modify workspace billing, SAML SSO, or webhook integrations.
+              • <strong>Role Boundaries:</strong> Contributors are scoped to their assigned workspace projects and tasks. Only Admins can manage workspace settings and invitations.
             </p>
             <p>
               • <strong>Audit Signatures:</strong> Every dispatch, redemption, and revocation event is logged with inviter ID, timestamp, and client network metadata.

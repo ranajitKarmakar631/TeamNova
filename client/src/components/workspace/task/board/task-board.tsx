@@ -297,7 +297,10 @@ export const TaskBoard: React.FC<TaskBoardProps> = ({
         <CreateTaskDialog
           projectId={projectId}
           defaultStatus={quickCreateStatus}
-          trigger={<span className="hidden" />}
+          open={!!quickCreateStatus}
+          onOpenChange={(open) => {
+            if (!open) setQuickCreateStatus(null);
+          }}
         />
       )}
     </div>

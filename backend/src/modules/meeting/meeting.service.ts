@@ -54,6 +54,11 @@ import {
 } from "../../common/enums/association.enum";
 import { getMemberRoleInWorkspace } from "../member/member.service";
 import { getIO } from "../chats/socket/socket.instance";
+import { escapeRegExp } from "../../common/utils/regex";
+import { generateWorkspaceTaskCode } from "../../common/utils/uuid";
+import { getUserTaskAuthority } from "../task/task.service";
+import { deleteCache } from "../../redis/redis.service";
+import { REDIS_KEYS } from "../../redis/redis.keys";
 
 // ==========================================
 // AUDIENCE RESOLVER
@@ -214,8 +219,14 @@ export const canUserManageMeeting = (
 ): boolean => {
   if (
     workspaceRole === WorkspaceRoles.OWNER ||
-    workspaceRole === WorkspaceRoles.ADMIN ||
-    workspaceRole === WorkspaceRoles.MANAGER
+    workspaceRole === WorkspaceRoles.ADMIN
+  ) {
+    return true;
+  }
+  if (
+    workspaceRole === WorkspaceRoles.MANAGER &&
+    meeting.audience !== MeetingAudience.CUSTOM &&
+    meeting.audience !== MeetingAudience.INDIVIDUAL
   ) {
     return true;
   }
@@ -229,6 +240,49 @@ export const canUserManageMeeting = (
     return true;
   }
   return false;
+};
+
+/**
+ * Verifies a workspace member can view a meeting based on role, audience, organizer,
+ * co-organizer, or invited participant status.
+ */
+export const assertCanViewMeeting = async (
+  meeting: MeetingDocument | any,
+  workspaceId: string,
+  userId: string,
+  workspaceRole?: string
+): Promise<void> => {
+  if (
+    workspaceRole === WorkspaceRoles.OWNER ||
+    workspaceRole === WorkspaceRoles.ADMIN ||
+    meeting.audience === MeetingAudience.WORKSPACE
+  ) {
+    return;
+  }
+
+  const organizerId =
+    meeting.organizerId?._id?.toString() ?? meeting.organizerId?.toString();
+  if (organizerId === userId.toString()) {
+    return;
+  }
+
+  const isCoOrganizer = (meeting.coOrganizerIds || []).some(
+    (id: any) => (id?._id?.toString() ?? id?.toString()) === userId.toString()
+  );
+  if (isCoOrganizer) {
+    return;
+  }
+
+  const isParticipant = await MeetingParticipantModel.exists({
+    workspaceId,
+    meetingId: meeting._id,
+    userId,
+  });
+  if (!isParticipant) {
+    throw new UnauthorizedException(
+      "You do not have access to this private meeting"
+    );
+  }
 };
 
 // ==========================================
@@ -287,8 +341,23 @@ export const createMeetingService = async (
     body.participantUserIds || []
   );
 
+  // Validate coOrganizerIds against workspace membership
+  let validCoOrganizerIds: string[] = [];
+  if (body.coOrganizerIds && body.coOrganizerIds.length > 0) {
+    const validCoOrgMembers = await MemberModel.find({
+      workspaceId,
+      userId: { $in: body.coOrganizerIds },
+    }).select("userId");
+    if (validCoOrgMembers.length < new Set(body.coOrganizerIds).size) {
+      throw new BadRequestException(
+        "All co-organizers must be members of this workspace"
+      );
+    }
+    validCoOrganizerIds = validCoOrgMembers.map((m) => m.userId.toString());
+  }
+
   // Ensure organizer is included in the resolved set
-  const coOrganizerSet = new Set(body.coOrganizerIds || []);
+  const coOrganizerSet = new Set(validCoOrganizerIds);
   const allParticipantIds = new Set<string>([...resolvedUserIds, ...coOrganizerSet]);
   allParticipantIds.add(userId);
 
@@ -296,7 +365,7 @@ export const createMeetingService = async (
   const meeting = new MeetingModel({
     workspaceId,
     organizerId: userId,
-    coOrganizerIds: (body.coOrganizerIds || []).map((id) => new mongoose.Types.ObjectId(id)),
+    coOrganizerIds: Array.from(coOrganizerSet).map((id) => new mongoose.Types.ObjectId(id)),
     title: body.title.trim(),
     description: body.description || "",
     audience,
@@ -452,15 +521,17 @@ export const getAllMeetingsService = async (
     search?: string;
     from?: string;
     to?: string;
-  }
+  },
+  userRole?: string
 ) => {
   const page = query.page && query.page > 0 ? query.page : 1;
-  const limit = query.limit && query.limit > 0 ? query.limit : 20;
+  const limit = Math.min(query.limit && query.limit > 0 ? query.limit : 20, 100);
   const skip = (page - 1) * limit;
 
   const filter: Record<string, any> = {
     workspaceId: new mongoose.Types.ObjectId(workspaceId),
   };
+  const andConditions: Record<string, any>[] = [];
 
   if (query.status) {
     filter.status = query.status;
@@ -478,11 +549,14 @@ export const getAllMeetingsService = async (
     filter.teamIds = new mongoose.Types.ObjectId(query.teamId);
   }
 
-  if (query.search) {
-    filter.$or = [
-      { title: { $regex: query.search, $options: "i" } },
-      { description: { $regex: query.search, $options: "i" } },
-    ];
+  if (query.search && query.search.trim() !== "") {
+    const safeSearch = escapeRegExp(query.search.trim());
+    andConditions.push({
+      $or: [
+        { title: { $regex: safeSearch, $options: "i" } },
+        { description: { $regex: safeSearch, $options: "i" } },
+      ],
+    });
   }
 
   if (query.from || query.to) {
@@ -495,18 +569,41 @@ export const getAllMeetingsService = async (
     }
   }
 
-  // If filtering for "My Meetings", find meetings where user is organizer or participant
-  if (query.myMeetings) {
+  const isAdminOrOwner =
+    userRole === WorkspaceRoles.OWNER || userRole === WorkspaceRoles.ADMIN;
+
+  if (query.myMeetings || !isAdminOrOwner) {
     const userParticipations = await MeetingParticipantModel.find({
       workspaceId,
       userId,
     }).select("meetingId");
-    const meetingIds = userParticipations.map((p) => p.meetingId);
+    const participantMeetingIds = userParticipations.map((p) => p.meetingId);
+    const userObjectId = new mongoose.Types.ObjectId(userId);
 
-    filter.$or = [
-      { organizerId: new mongoose.Types.ObjectId(userId) },
-      { _id: { $in: meetingIds } },
-    ];
+    if (query.myMeetings) {
+      andConditions.push({
+        $or: [
+          { organizerId: userObjectId },
+          { coOrganizerIds: userObjectId },
+          { _id: { $in: participantMeetingIds } },
+        ],
+      });
+    } else if (!isAdminOrOwner) {
+      andConditions.push({
+        $or: [
+          { audience: MeetingAudience.WORKSPACE },
+          { organizerId: userObjectId },
+          { coOrganizerIds: userObjectId },
+          { _id: { $in: participantMeetingIds } },
+        ],
+      });
+    }
+  }
+
+  if (andConditions.length === 1) {
+    Object.assign(filter, andConditions[0]);
+  } else if (andConditions.length > 1) {
+    filter.$and = andConditions;
   }
 
   const [meetings, totalCount] = await Promise.all([
@@ -561,7 +658,8 @@ export const getAllMeetingsService = async (
 // ==========================================
 export const getMeetingStatsService = async (
   workspaceId: string,
-  userId: string
+  userId: string,
+  userRole?: string
 ) => {
   const now = new Date();
   const startOfWeek = new Date(now);
@@ -581,24 +679,40 @@ export const getMeetingStatsService = async (
   }).select("meetingId");
   const userMeetingIds = userParticipations.map((p) => p.meetingId);
 
+  const isAdminOrOwner =
+    userRole === WorkspaceRoles.OWNER || userRole === WorkspaceRoles.ADMIN;
+  const visibilityClause: Record<string, any> = isAdminOrOwner
+    ? {}
+    : {
+        $or: [
+          { audience: MeetingAudience.WORKSPACE },
+          { organizerId: userObjectId },
+          { coOrganizerIds: userObjectId },
+          { _id: { $in: userMeetingIds } },
+        ],
+      };
+
   const [upcoming, thisWeek, myMeetings, past] = await Promise.all([
     // Upcoming: startAt >= now, not cancelled
     MeetingModel.countDocuments({
       workspaceId: wsObjectId,
       startAt: { $gte: now },
       status: { $in: [MeetingStatus.SCHEDULED, MeetingStatus.IN_PROGRESS] },
+      ...visibilityClause,
     }),
     // This week: startAt between startOfWeek and endOfWeek
     MeetingModel.countDocuments({
       workspaceId: wsObjectId,
       startAt: { $gte: startOfWeek, $lt: endOfWeek },
       status: { $ne: MeetingStatus.CANCELLED },
+      ...visibilityClause,
     }),
     // My meetings: user is organizer or participant
     MeetingModel.countDocuments({
       workspaceId: wsObjectId,
       $or: [
         { organizerId: userObjectId },
+        { coOrganizerIds: userObjectId },
         { _id: { $in: userMeetingIds } },
       ],
       status: { $ne: MeetingStatus.CANCELLED },
@@ -606,9 +720,14 @@ export const getMeetingStatsService = async (
     // Past: endAt < now or status COMPLETED
     MeetingModel.countDocuments({
       workspaceId: wsObjectId,
-      $or: [
-        { endAt: { $lt: now } },
-        { status: MeetingStatus.COMPLETED },
+      $and: [
+        ...(isAdminOrOwner ? [] : [visibilityClause]),
+        {
+          $or: [
+            { endAt: { $lt: now } },
+            { status: MeetingStatus.COMPLETED },
+          ],
+        },
       ],
     }),
   ]);
@@ -629,7 +748,8 @@ export const getCalendarMeetingsService = async (
   userId: string,
   startDateStr: string,
   endDateStr: string,
-  filterType?: string
+  filterType?: string,
+  userRole?: string
 ) => {
   const startDate = new Date(startDateStr);
   const endDate = new Date(endDateStr);
@@ -639,23 +759,51 @@ export const getCalendarMeetingsService = async (
     startAt: { $gte: startDate, $lte: endDate },
     status: { $ne: MeetingStatus.CANCELLED },
   };
+  const andConditions: Record<string, any>[] = [];
 
-  if (filterType === "my-meetings") {
+  const isAdminOrOwner =
+    userRole === WorkspaceRoles.OWNER || userRole === WorkspaceRoles.ADMIN;
+
+  if (filterType === "my-meetings" || !isAdminOrOwner) {
     const userParticipations = await MeetingParticipantModel.find({
       workspaceId,
       userId,
     }).select("meetingId");
     const mIds = userParticipations.map((p) => p.meetingId);
-    filter.$or = [
-      { organizerId: new mongoose.Types.ObjectId(userId) },
-      { _id: { $in: mIds } },
-    ];
-  } else if (filterType === "team-meetings") {
+    const userObjectId = new mongoose.Types.ObjectId(userId);
+
+    if (filterType === "my-meetings") {
+      andConditions.push({
+        $or: [
+          { organizerId: userObjectId },
+          { coOrganizerIds: userObjectId },
+          { _id: { $in: mIds } },
+        ],
+      });
+    } else if (!isAdminOrOwner) {
+      andConditions.push({
+        $or: [
+          { audience: MeetingAudience.WORKSPACE },
+          { organizerId: userObjectId },
+          { coOrganizerIds: userObjectId },
+          { _id: { $in: mIds } },
+        ],
+      });
+    }
+  }
+
+  if (filterType === "team-meetings") {
     filter.audience = { $in: [MeetingAudience.TEAM, MeetingAudience.MULTIPLE_TEAMS] };
   } else if (filterType === "project-meetings") {
     filter.audience = MeetingAudience.PROJECT;
   } else if (filterType === "workspace-meetings") {
     filter.audience = MeetingAudience.WORKSPACE;
+  }
+
+  if (andConditions.length === 1) {
+    Object.assign(filter, andConditions[0]);
+  } else if (andConditions.length > 1) {
+    filter.$and = andConditions;
   }
 
   const meetings = await MeetingModel.find(filter)
@@ -674,7 +822,8 @@ export const getCalendarMeetingsService = async (
 export const getMeetingByIdService = async (
   workspaceId: string,
   meetingId: string,
-  userId: string
+  userId: string,
+  userRole?: string
 ) => {
   const meeting = await MeetingModel.findOne({
     _id: meetingId,
@@ -689,6 +838,8 @@ export const getMeetingByIdService = async (
   if (!meeting) {
     throw new NotFoundException("Meeting not found");
   }
+
+  await assertCanViewMeeting(meeting, workspaceId, userId, userRole);
 
   const [participants, topics, minutes, actionItems] = await Promise.all([
     MeetingParticipantModel.find({ meetingId })
@@ -1152,8 +1303,13 @@ export const rsvpMeetingService = async (
   body: {
     status: string;
     declineReason?: string | null;
-  }
+  },
+  userRole?: string
 ) => {
+  if (String(userRole) === "VIEWER") {
+    throw new UnauthorizedException("Viewers cannot RSVP to meetings");
+  }
+
   const meeting = await MeetingModel.findOne({ _id: meetingId, workspaceId });
   if (!meeting) {
     throw new NotFoundException("Meeting not found");
@@ -1165,7 +1321,8 @@ export const rsvpMeetingService = async (
   });
 
   if (!participant) {
-    // If user is a member of this workspace, allow them to RSVP / join
+    // Allow uninvited workspace members to RSVP ONLY to public workspace meetings (or admins/owners)
+    await assertCanViewMeeting(meeting, workspaceId, userId, userRole);
     const member = await MemberModel.findOne({ workspaceId, userId });
     if (!member) {
       throw new UnauthorizedException("You are not a member of this workspace");
@@ -1211,8 +1368,13 @@ export const recordAttendanceService = async (
   workspaceId: string,
   meetingId: string,
   userId: string,
-  attendanceStatus: string
+  attendanceStatus: string,
+  userRole?: string
 ) => {
+  if (String(userRole) === "VIEWER") {
+    throw new UnauthorizedException("Viewers cannot record meeting attendance");
+  }
+
   const meeting = await MeetingModel.findOne({ _id: meetingId, workspaceId });
   if (!meeting) {
     throw new NotFoundException("Meeting not found");
@@ -1224,6 +1386,11 @@ export const recordAttendanceService = async (
   });
 
   if (!participant) {
+    await assertCanViewMeeting(meeting, workspaceId, userId, userRole);
+    const member = await MemberModel.findOne({ workspaceId, userId });
+    if (!member) {
+      throw new UnauthorizedException("You are not a member of this workspace");
+    }
     participant = new MeetingParticipantModel({
       meetingId: meeting._id,
       workspaceId: new mongoose.Types.ObjectId(workspaceId),
@@ -1651,23 +1818,20 @@ export const convertActionItemToTaskService = async (
     priority?: string;
     status?: string;
     dueDate?: string | null;
-  }
+  },
+  userRole?: string
 ) => {
   const meeting = await MeetingModel.findOne({ _id: meetingId, workspaceId });
   if (!meeting) {
     throw new NotFoundException("Meeting not found");
   }
 
-  const actionItem = await MeetingActionItemModel.findOne({
-    _id: actionItemId,
-    meetingId,
-  });
-  if (!actionItem) {
-    throw new NotFoundException("Action item not found");
-  }
-
-  if (actionItem.linkedTaskId) {
-    throw new BadRequestException("Action item has already been converted to a project task");
+  const resolvedRole =
+    userRole || (await getMemberRoleInWorkspace(userId, workspaceId)).role;
+  if (!canUserManageMeeting(meeting, userId, resolvedRole)) {
+    throw new UnauthorizedException(
+      "You are not authorized to convert action items from this meeting"
+    );
   }
 
   const project = await ProjectModel.findOne({
@@ -1678,34 +1842,126 @@ export const convertActionItemToTaskService = async (
     throw new NotFoundException("Project not found in this workspace");
   }
 
-  // Generate task title & description
-  const taskTitle = body.title || actionItem.title;
+  const authority = await getUserTaskAuthority(
+    userId,
+    workspaceId,
+    String(project._id)
+  );
+  if (String(resolvedRole) === "VIEWER") {
+    throw new UnauthorizedException("Viewers cannot create tasks");
+  }
+
+  if (body.teamId) {
+    const validTeam = await TeamModel.findOne({
+      _id: body.teamId,
+      workspaceId,
+    });
+    if (!validTeam) {
+      throw new NotFoundException("Team not found in this workspace");
+    }
+    if (
+      authority.isTeamLead &&
+      !authority.isProjectLead &&
+      !authority.canAssignAnywhere &&
+      !authority.leadTeamIds.includes(validTeam._id.toString())
+    ) {
+      throw new UnauthorizedException(
+        "Team leads may only create tasks for their own team"
+      );
+    }
+  } else if (authority.isMember) {
+    // Regular member converting can only assign to self or unassigned
+  }
+
+  const existingItem = await MeetingActionItemModel.findOne({
+    _id: actionItemId,
+    meetingId,
+  });
+  if (!existingItem) {
+    throw new NotFoundException("Action item not found");
+  }
+  if (existingItem.linkedTaskId) {
+    throw new BadRequestException(
+      "Action item has already been converted to a project task"
+    );
+  }
+
+  let verifiedAssigneeIds: mongoose.Types.ObjectId[] = [];
+  if (existingItem.assignedTo) {
+    const assigneeInWs = await MemberModel.exists({
+      workspaceId,
+      userId: existingItem.assignedTo,
+    });
+    if (assigneeInWs) {
+      verifiedAssigneeIds = [existingItem.assignedTo];
+    }
+  }
+
+  const taskTitle = body.title || existingItem.title;
   const taskDescription =
     body.description ||
-    actionItem.description ||
+    existingItem.description ||
     `Created from meeting: "${meeting.title}" outcome.`;
 
-  // Create Task using existing TaskModel conventions
+  const taskCode = await generateWorkspaceTaskCode(workspaceId);
+
   const task = new TaskModel({
+    taskCode,
     title: taskTitle,
     description: taskDescription,
     project: project._id,
     workspace: new mongoose.Types.ObjectId(workspaceId),
     createdBy: new mongoose.Types.ObjectId(userId),
-    assignedTo: actionItem.assignedTo ? [actionItem.assignedTo] : [],
-    priority: body.priority || actionItem.priority || "MEDIUM",
+    assignedTo: verifiedAssigneeIds,
+    priority: body.priority || existingItem.priority || "MEDIUM",
     status: body.status || "TODO",
-    dueDate: body.dueDate ? new Date(body.dueDate) : actionItem.dueAt || null,
+    dueDate: body.dueDate
+      ? new Date(body.dueDate)
+      : existingItem.dueAt || null,
     team: body.teamId ? new mongoose.Types.ObjectId(body.teamId) : null,
   });
 
-  await task.save();
+  // Atomically claim action item slot to prevent duplicate task creation on concurrent requests
+  const updatedActionItem = await MeetingActionItemModel.findOneAndUpdate(
+    { _id: actionItemId, meetingId, linkedTaskId: null },
+    {
+      $set: {
+        status: ActionItemStatus.CONVERTED_TO_TASK,
+        linkedTaskId: task._id,
+        convertedAt: new Date(),
+      },
+    },
+    { new: true }
+  );
 
-  // Update Action Item
-  actionItem.status = ActionItemStatus.CONVERTED_TO_TASK;
-  actionItem.linkedTaskId = task._id as any;
-  actionItem.convertedAt = new Date();
-  await actionItem.save();
+  if (!updatedActionItem) {
+    throw new BadRequestException(
+      "Action item has already been converted to a project task"
+    );
+  }
+
+  try {
+    await task.save();
+  } catch (err) {
+    // Roll back claim if task save failed
+    await MeetingActionItemModel.updateOne(
+      { _id: actionItemId, linkedTaskId: task._id },
+      {
+        $set: {
+          status: existingItem.status,
+          linkedTaskId: null,
+          convertedAt: null,
+        },
+      }
+    );
+    throw err;
+  }
+
+  await deleteCache(
+    REDIS_KEYS.WORKSPACE_ANALYTICS(workspaceId),
+    REDIS_KEYS.PROJECT_ANALYTICS(workspaceId, String(project._id)),
+    REDIS_KEYS.PROJECT_OVERVIEW(workspaceId, String(project._id))
+  );
 
   await logMeetingActivity(
     workspaceId,
@@ -1713,11 +1969,11 @@ export const convertActionItemToTaskService = async (
     userId,
     MeetingActivityAction.ACTION_ITEM_CONVERTED,
     "ActionItem",
-    actionItem._id,
+    updatedActionItem._id,
     { taskId: task._id, taskTitle: task.title, projectId: project._id }
   );
 
-  return { actionItem, task };
+  return { actionItem: updatedActionItem, task };
 };
 
 // ==========================================
@@ -1725,8 +1981,18 @@ export const convertActionItemToTaskService = async (
 // ==========================================
 export const getMeetingActivitiesService = async (
   workspaceId: string,
-  meetingId: string
+  meetingId: string,
+  userId?: string,
+  userRole?: string
 ) => {
+  if (userId) {
+    const meeting = await MeetingModel.findOne({ _id: meetingId, workspaceId });
+    if (!meeting) {
+      throw new NotFoundException("Meeting not found");
+    }
+    await assertCanViewMeeting(meeting, workspaceId, userId, userRole);
+  }
+
   const activities = await MeetingActivityModel.find({
     workspaceId,
     meetingId,

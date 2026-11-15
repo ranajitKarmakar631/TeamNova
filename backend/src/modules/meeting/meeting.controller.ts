@@ -80,11 +80,11 @@ export const getAllMeetingsController = asyncHandler(
     const userId = req.user?._id;
     const workspaceId = req.params.workspaceId;
 
-    await getMemberRoleInWorkspace(userId, workspaceId);
+    const { role } = await getMemberRoleInWorkspace(userId, workspaceId);
 
     const query = getMeetingsQuerySchema.parse(req.query);
 
-    const data = await getAllMeetingsService(workspaceId, userId, query);
+    const data = await getAllMeetingsService(workspaceId, userId, query, role);
 
     return res.status(HTTPSTATUS.OK).json({
       message: "Meetings retrieved successfully",
@@ -99,9 +99,9 @@ export const getMeetingStatsController = asyncHandler(
     const userId = req.user?._id;
     const workspaceId = req.params.workspaceId;
 
-    await getMemberRoleInWorkspace(userId, workspaceId);
+    const { role } = await getMemberRoleInWorkspace(userId, workspaceId);
 
-    const stats = await getMeetingStatsService(workspaceId, userId);
+    const stats = await getMeetingStatsService(workspaceId, userId, role);
 
     return res.status(HTTPSTATUS.OK).json({
       message: "Meeting stats retrieved successfully",
@@ -116,7 +116,7 @@ export const getCalendarMeetingsController = asyncHandler(
     const userId = req.user?._id;
     const workspaceId = req.params.workspaceId;
 
-    await getMemberRoleInWorkspace(userId, workspaceId);
+    const { role } = await getMemberRoleInWorkspace(userId, workspaceId);
 
     const { start, end, filterType } = req.query as {
       start: string;
@@ -129,7 +129,8 @@ export const getCalendarMeetingsController = asyncHandler(
       userId,
       start || new Date().toISOString(),
       end || new Date().toISOString(),
-      filterType
+      filterType,
+      role
     );
 
     return res.status(HTTPSTATUS.OK).json({
@@ -171,10 +172,10 @@ export const getMeetingByIdController = asyncHandler(
     const userId = req.user?._id;
     const { workspaceId, meetingId } = req.params;
 
-    await getMemberRoleInWorkspace(userId, workspaceId);
+    const { role } = await getMemberRoleInWorkspace(userId, workspaceId);
     meetingIdSchema.parse(meetingId);
 
-    const data = await getMeetingByIdService(workspaceId, meetingId, userId);
+    const data = await getMeetingByIdService(workspaceId, meetingId, userId, role);
 
     return res.status(HTTPSTATUS.OK).json({
       message: "Meeting retrieved successfully",
@@ -362,10 +363,12 @@ export const rsvpMeetingController = asyncHandler(
     const userId = req.user?._id;
     const { workspaceId, meetingId } = req.params;
 
+    const { role } = await getMemberRoleInWorkspace(userId, workspaceId);
+
     meetingIdSchema.parse(meetingId);
     const body = rsvpMeetingSchema.parse(req.body);
 
-    const data = await rsvpMeetingService(workspaceId, meetingId, userId, body);
+    const data = await rsvpMeetingService(workspaceId, meetingId, userId, body, role);
 
     return res.status(HTTPSTATUS.OK).json({
       message: "RSVP updated successfully",
@@ -380,6 +383,8 @@ export const recordAttendanceController = asyncHandler(
     const userId = req.user?._id;
     const { workspaceId, meetingId } = req.params;
 
+    const { role } = await getMemberRoleInWorkspace(userId, workspaceId);
+
     meetingIdSchema.parse(meetingId);
     const body = attendanceSchema.parse(req.body);
 
@@ -387,7 +392,8 @@ export const recordAttendanceController = asyncHandler(
       workspaceId,
       meetingId,
       userId,
-      body.attendanceStatus
+      body.attendanceStatus,
+      role
     );
 
     return res.status(HTTPSTATUS.OK).json({
@@ -654,7 +660,8 @@ export const convertActionItemToTaskController = asyncHandler(
       meetingId,
       actionItemId,
       userId,
-      body
+      body,
+      role
     );
 
     return res.status(HTTPSTATUS.OK).json({
@@ -670,10 +677,15 @@ export const getMeetingActivitiesController = asyncHandler(
     const userId = req.user?._id;
     const { workspaceId, meetingId } = req.params;
 
-    await getMemberRoleInWorkspace(userId, workspaceId);
+    const { role } = await getMemberRoleInWorkspace(userId, workspaceId);
     meetingIdSchema.parse(meetingId);
 
-    const data = await getMeetingActivitiesService(workspaceId, meetingId);
+    const data = await getMeetingActivitiesService(
+      workspaceId,
+      meetingId,
+      userId,
+      role
+    );
 
     return res.status(HTTPSTATUS.OK).json({
       message: "Activities retrieved successfully",

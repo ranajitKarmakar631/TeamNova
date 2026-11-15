@@ -1,10 +1,12 @@
 import nodemailer, { Transporter } from "nodemailer";
+import { config } from "./app.config";
+import { logger } from "../common/utils/logger";
 
 export interface SendEmailOptions {
   to: string;
   subject: string;
   text?: string;
-  html: string;
+  html?: string;
 }
 
 export interface SendInvitationEmailParams {
@@ -16,63 +18,94 @@ export interface SendInvitationEmailParams {
   expiresInDays?: number;
 }
 
-let cachedTransporter: Transporter | null = null;
-
-const getTransporter = async (): Promise<Transporter> => {
-  if (cachedTransporter) return cachedTransporter;
-
-  if (process.env.EMAIL_USER && process.env.EMAIL_PASSWORD) {
-    try {
-      const transporter = nodemailer.createTransport({
-        host: "smtp.ethereal.email",
-        port: 587,
-        auth: {
-          user: process.env.EMAIL_USER,
-          pass: process.env.EMAIL_PASSWORD,
-        },
-      });
-      await transporter.verify();
-      cachedTransporter = transporter;
-      return cachedTransporter;
-    } catch (err) {
-      console.warn(
-        "Configured Ethereal SMTP credentials invalid or expired. Creating automatic test account..."
-      );
-    }
-  }
-
-  try {
-    const testAccount = await nodemailer.createTestAccount();
-    cachedTransporter = nodemailer.createTransport({
-      host: "smtp.ethereal.email",
-      port: 587,
-      secure: false,
-      auth: {
-        user: testAccount.user,
-        pass: testAccount.pass,
-      },
-    });
-    console.log("Created fresh Ethereal test account:", testAccount.user);
-    return cachedTransporter;
-  } catch (error) {
-    console.error("Failed to create Ethereal test account:", error);
-    return nodemailer.createTransport({
-      host: "smtp.ethereal.email",
-      port: 587,
-      auth: {
-        user: process.env.EMAIL_USER || "test@ethereal.email",
-        pass: process.env.EMAIL_PASSWORD || "test",
-      },
-    });
-  }
+const HTML_ESCAPE_MAP: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
 };
 
+/**
+ * Escapes untrusted strings before embedding them in HTML email templates.
+ */
+export function escapeHtml(value: string): string {
+  return String(value).replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch] ?? ch);
+}
+
+/**
+ * Allows only http/https links in email CTAs; falls back to "#" otherwise.
+ */
+export function sanitizeEmailUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.toString();
+    }
+  } catch {
+    // Fall through
+  }
+  return "#";
+}
+
+let cachedTransporter: Transporter | null = null;
+
+async function getTransporter(): Promise<Transporter> {
+  if (cachedTransporter) {
+    return cachedTransporter;
+  }
+
+  const smtpHost = config.SMTP_HOST || process.env.EMAIL_HOST;
+  const smtpUser = config.SMTP_USER || process.env.EMAIL_USER;
+  const smtpPass = config.SMTP_PASS || process.env.EMAIL_PASS;
+
+  if (smtpHost && smtpUser && smtpPass) {
+    const port = Number(config.SMTP_PORT || process.env.EMAIL_PORT || 587);
+    const secure =
+      config.SMTP_SECURE === "true" || port === 465;
+
+    cachedTransporter = nodemailer.createTransport({
+      pool: true,
+      host: smtpHost,
+      port,
+      secure,
+      auth: {
+        user: smtpUser,
+        pass: smtpPass,
+      },
+    });
+    return cachedTransporter;
+  }
+
+  if (config.NODE_ENV === "production") {
+    throw new Error(
+      "SMTP configuration (SMTP_HOST, SMTP_USER, SMTP_PASS) is required in production"
+    );
+  }
+
+  // Development/test Ethereal fallback
+  const testAccount = await nodemailer.createTestAccount();
+  cachedTransporter = nodemailer.createTransport({
+    host: "smtp.ethereal.email",
+    port: 587,
+    secure: false,
+    auth: {
+      user: testAccount.user,
+      pass: testAccount.pass,
+    },
+  });
+  return cachedTransporter;
+}
+
+/**
+ * Sends a transactional email using the configured SMTP transport (or Ethereal in non-production).
+ */
 export const sendEmail = async (options: string | SendEmailOptions) => {
-  const mailOptions =
+  const mailOptions: SendEmailOptions =
     typeof options === "string"
       ? {
           to: options,
-          subject: "TaskNova Notification",
+          subject: "Hello from TaskNova",
           text: "Greetings from the TaskNova team.",
           html: `
             <h1>Greetings from TaskNova</h1>
@@ -82,23 +115,30 @@ export const sendEmail = async (options: string | SendEmailOptions) => {
       : options;
 
   const transporter = await getTransporter();
+  const fromAddress =
+    config.SMTP_FROM || process.env.EMAIL_USER || "no-reply@tasknova.com";
+
   const info = await transporter.sendMail({
-    from: `"TaskNova" <${process.env.EMAIL_USER || "no-reply@tasknova.com"}>`,
+    from: `"TaskNova" <${fromAddress}>`,
     to: mailOptions.to,
     subject: mailOptions.subject,
     text: mailOptions.text || mailOptions.subject,
     html: mailOptions.html,
   });
 
-  console.log("Email sent:", info.messageId);
-  const previewUrl = nodemailer.getTestMessageUrl(info);
-  if (previewUrl) {
-    console.log("Preview URL (Ethereal): %s", previewUrl);
-  }
+  logger.info("email_dispatched", {
+    messageId: info.messageId,
+    ...(config.NODE_ENV !== "production" && nodemailer.getTestMessageUrl(info)
+      ? { previewUrl: nodemailer.getTestMessageUrl(info) }
+      : {}),
+  });
 
   return info;
 };
 
+/**
+ * Sends a workspace invitation email with all interpolated fields HTML-escaped.
+ */
 export const sendInvitationEmail = async ({
   to,
   inviterName,
@@ -107,6 +147,11 @@ export const sendInvitationEmail = async ({
   inviteUrl,
   expiresInDays = 7,
 }: SendInvitationEmailParams) => {
+  const safeInviter = escapeHtml(inviterName);
+  const safeWorkspace = escapeHtml(workspaceName);
+  const safeRole = escapeHtml(role);
+  const safeUrl = escapeHtml(sanitizeEmailUrl(inviteUrl));
+
   const subject = `${inviterName} invited you to join ${workspaceName} on TaskNova`;
   const html = `
     <!DOCTYPE html>
@@ -238,38 +283,34 @@ export const sendInvitationEmail = async ({
           <p>Collaborative Workspace Platform</p>
         </div>
         <div class="body">
-          <div class="greeting">Hello!</div>
+          <div class="greeting">You have been invited!</div>
           <p class="description">
-            <strong>${inviterName}</strong> has invited you to join the <strong>${workspaceName}</strong> workspace on TaskNova.
+            <strong>${safeInviter}</strong> invited you to collaborate in <strong>${safeWorkspace}</strong> on TaskNova.
           </p>
           <div class="invite-box">
-            <table width="100%" cellpadding="6" cellspacing="0">
-              <tr>
-                <td style="color: #6b7280; font-size: 14px;">Workspace:</td>
-                <td style="font-weight: 600; font-size: 14px; text-align: right; color: #111827;">${workspaceName}</td>
-              </tr>
-              <tr>
-                <td style="color: #6b7280; font-size: 14px;">Assigned Role:</td>
-                <td style="font-weight: 600; font-size: 14px; text-align: right;">
-                  <span class="badge">${role}</span>
-                </td>
-              </tr>
-              <tr>
-                <td style="color: #6b7280; font-size: 14px;">Expires:</td>
-                <td style="font-size: 14px; text-align: right; color: #6b7280;">In ${expiresInDays} days</td>
-              </tr>
-            </table>
+            <div class="invite-row">
+              <span class="label">Workspace: </span>
+              <span class="value">${safeWorkspace}</span>
+            </div>
+            <div class="invite-row">
+              <span class="label">Role: </span>
+              <span class="badge">${safeRole}</span>
+            </div>
+            <div class="invite-row">
+              <span class="label">Expires in: </span>
+              <span class="value">${Number(expiresInDays) || 7} day(s)</span>
+            </div>
           </div>
           <div class="cta-container">
-            <a href="${inviteUrl}" class="cta-btn" target="_blank">Accept Invitation</a>
+            <a class="cta-btn" href="${safeUrl}">Accept Invitation</a>
           </div>
           <div class="fallback">
-            If the button doesn't work, copy and paste this link into your browser:<br>
-            <a href="${inviteUrl}">${inviteUrl}</a>
+            If the button does not work, copy and paste this URL into your browser:<br />
+            <a href="${safeUrl}">${safeUrl}</a>
           </div>
         </div>
         <div class="footer">
-          This invitation was sent to ${to}. If you did not expect this invitation, you can safely ignore this email.
+          If you were not expecting this invitation, you can safely ignore this email.
         </div>
       </div>
     </body>
@@ -279,7 +320,7 @@ export const sendInvitationEmail = async ({
   return sendEmail({
     to,
     subject,
-    text: `${inviterName} invited you to join ${workspaceName} on TaskNova as ${role}. Accept your invitation here: ${inviteUrl}`,
+    text: `${inviterName} invited you to join ${workspaceName} on TaskNova as ${role}. Accept your invitation here: ${sanitizeEmailUrl(inviteUrl)}`,
     html,
   });
 };

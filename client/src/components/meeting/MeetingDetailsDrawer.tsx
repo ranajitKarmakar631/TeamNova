@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Calendar,
   Clock,
@@ -66,6 +66,10 @@ import {
 import useProjectsQuery from "@/features/project/hooks/use-projects";
 import useWorkspaceMembersQuery from "@/features/member/hooks/use-workspace-members";
 import { useAuthContext } from "@/context/auth-provider";
+import { WorkspaceRoles } from "@/constant";
+
+const isSafeExternalUrl = (url?: string | null): url is string =>
+  typeof url === "string" && /^https?:\/\//i.test(url.trim());
 
 interface MeetingDetailsDrawerProps {
   workspaceId: string;
@@ -80,7 +84,7 @@ export const MeetingDetailsDrawer: React.FC<MeetingDetailsDrawerProps> = ({
   isOpen,
   onClose,
 }) => {
-  const { user } = useAuthContext();
+  const { user, workspace } = useAuthContext();
   const currentUserId = user?._id || "";
 
   const [activeTab, setActiveTab] = useState("overview");
@@ -159,17 +163,48 @@ export const MeetingDetailsDrawer: React.FC<MeetingDetailsDrawerProps> = ({
   const activities = activitiesData?.activities || [];
   const currentParticipant = data?.currentParticipant;
 
-  // Initialize minutes state once loaded
-  if (minutes && !minutesInitialized) {
-    setMinutesSummary(minutes.summary || "");
-    setDecisions(minutes.decisions || []);
-    setUnresolvedIssues(minutes.unresolvedIssues || []);
-    setMinutesInitialized(true);
-  }
+  useEffect(() => {
+    setMinutesInitialized(false);
+    setMinutesSummary("");
+    setDecisions([]);
+    setUnresolvedIssues([]);
+  }, [meetingId]);
+
+  useEffect(() => {
+    if (minutes && !minutesInitialized) {
+      setMinutesSummary(minutes.summary || "");
+      setDecisions(minutes.decisions || []);
+      setUnresolvedIssues(minutes.unresolvedIssues || []);
+      setMinutesInitialized(true);
+    }
+  }, [minutes, minutesInitialized]);
+
+  const currentMember = workspace?.members?.find(
+    (m: { userId?: string | { _id?: string } }) => {
+      const uid =
+        typeof m.userId === "object" && m.userId !== null
+          ? m.userId._id
+          : m.userId;
+      return String(uid) === String(currentUserId);
+    }
+  );
+  const currentWorkspaceRole = currentMember?.role?.name?.toUpperCase();
+  const isWorkspaceAdmin =
+    currentWorkspaceRole === WorkspaceRoles.OWNER ||
+    currentWorkspaceRole === WorkspaceRoles.ADMIN;
+  const isWorkspaceManager = currentWorkspaceRole === WorkspaceRoles.MANAGER;
+  const isPrivateAudience =
+    meeting?.audience === "CUSTOM" || meeting?.audience === "INDIVIDUAL";
 
   const isOrganizer = meeting?.organizerId?._id === currentUserId;
-  const isCoOrganizer = meeting?.coOrganizerIds?.some((c) => c._id === currentUserId);
-  const canManage = isOrganizer || isCoOrganizer;
+  const isCoOrganizer = meeting?.coOrganizerIds?.some(
+    (c) => c._id === currentUserId
+  );
+  const canManage =
+    isOrganizer ||
+    isCoOrganizer ||
+    isWorkspaceAdmin ||
+    (isWorkspaceManager && !isPrivateAudience);
 
   const handleStart = () => startMutation.mutate();
   const handleComplete = () => completeMutation.mutate();
@@ -180,10 +215,9 @@ export const MeetingDetailsDrawer: React.FC<MeetingDetailsDrawerProps> = ({
   };
 
   const handleJoin = () => {
-    if (meeting?.meetingLink) {
-      // Record joined attendance
+    if (isSafeExternalUrl(meeting?.meetingLink)) {
       attendanceMutation.mutate({ attendanceStatus: "JOINED" });
-      window.open(meeting.meetingLink, "_blank", "noopener,noreferrer");
+      window.open(meeting!.meetingLink!.trim(), "_blank", "noopener,noreferrer");
     }
   };
 
@@ -399,10 +433,14 @@ export const MeetingDetailsDrawer: React.FC<MeetingDetailsDrawerProps> = ({
                     <span>{meeting.timezone}</span>
                   </div>
 
-                  {meeting.meetingLink && (
+                  {isSafeExternalUrl(meeting.meetingLink) && (
                     <div className="flex items-center gap-1.5 text-blue-500 hover:underline">
                       <Video className="w-3.5 h-3.5" />
-                      <a href={meeting.meetingLink} target="_blank" rel="noreferrer">
+                      <a
+                        href={meeting.meetingLink.trim()}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
                         {meeting.meetingProvider || "Meeting Link"}
                       </a>
                     </div>

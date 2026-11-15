@@ -18,6 +18,83 @@ import CommentModel from "../comment/comment.model";
 import { resolveMember } from "../association/association.service";
 import { getJsonCache, setJsonCache, deleteCache } from "../../redis/redis.service";
 import { REDIS_KEYS, REDIS_TTL } from "../../redis/redis.keys";
+import { escapeRegExp } from "../../common/utils/regex";
+import { runInTransaction } from "../../common/utils/transaction";
+
+/**
+ * Loads a project scoped to `workspaceId` and enforces `EMPLOYEE` visibility
+ * (project creator, direct project association, or assigned team association).
+ */
+export async function assertProjectReadAccess(
+  workspaceId: string,
+  projectId: string,
+  userId?: string,
+  userRole?: string
+) {
+  const project = await ProjectModel.findOne({
+    _id: projectId,
+    workspace: workspaceId,
+  });
+
+  if (!project) {
+    throw new NotFoundException(
+      "Project not found or does not belong to the specified workspace"
+    );
+  }
+
+  if (userRole === WorkspaceRoles.EMPLOYEE && userId) {
+    const creatorId =
+      (project.createdBy as any)?._id?.toString() ??
+      project.createdBy?.toString();
+    if (creatorId === userId.toString()) {
+      return project;
+    }
+
+    const member = await MemberModel.findOne({ workspaceId, userId }).select(
+      "_id"
+    );
+    if (!member) {
+      throw new UnauthorizedException("You do not have access to this project");
+    }
+
+    const directAssoc = await AssociationModel.exists({
+      memberId: member._id,
+      workspaceId,
+      scopeType: AssociationScope.PROJECT,
+      scopeId: project._id,
+      status: AssociationStatus.ACTIVE,
+    });
+
+    if (!directAssoc) {
+      const projectTeamIds: any[] = [];
+      if (project.team) {
+        projectTeamIds.push((project.team as any)?._id || project.team);
+      }
+      if (project.teams && Array.isArray(project.teams)) {
+        project.teams.forEach((t: any) => projectTeamIds.push(t?._id || t));
+      }
+
+      const teamAssoc =
+        projectTeamIds.length > 0
+          ? await AssociationModel.exists({
+              memberId: member._id,
+              workspaceId,
+              scopeType: AssociationScope.TEAM,
+              scopeId: { $in: projectTeamIds },
+              status: AssociationStatus.ACTIVE,
+            })
+          : null;
+
+      if (!teamAssoc) {
+        throw new UnauthorizedException(
+          "You do not have access to this project"
+        );
+      }
+    }
+  }
+
+  return project;
+}
 
 export const createProjectService = async (
   userId: string,
@@ -54,11 +131,13 @@ export const createProjectService = async (
       name: body.newTeam.name.trim(),
     });
 
-    let teamDoc;
     if (existingTeam) {
-      teamDoc = existingTeam;
-    } else {
-      teamDoc = await TeamModel.create({
+      throw new BadRequestException(
+        "A team with this name already exists in this workspace. Assign the existing team instead."
+      );
+    }
+
+    const teamDoc = await TeamModel.create({
         workspaceId,
         name: body.newTeam.name.trim(),
         description: body.newTeam.description?.trim() || null,
@@ -100,7 +179,6 @@ export const createProjectService = async (
           }
         }
       }
-    }
     resolvedTeamIds.push(teamDoc._id);
   }
 
@@ -245,7 +323,7 @@ export const getProjectsInWorkspaceService = async (
   };
 
   if (keyword && keyword.trim() !== "") {
-    query.name = { $regex: keyword.trim(), $options: "i" };
+    query.name = { $regex: escapeRegExp(keyword.trim()), $options: "i" };
   }
 
   // Requirement 1: workspace members (EMPLOYEE) can only view their assigned projects
@@ -319,6 +397,8 @@ export const getProjectByIdAndWorkspaceIdService = async (
   userId?: string,
   userRole?: string,
 ) => {
+  await assertProjectReadAccess(workspaceId, projectId, userId, userRole);
+
   const project = await ProjectModel.findOne({
     _id: projectId,
     workspace: workspaceId,
@@ -333,45 +413,6 @@ export const getProjectByIdAndWorkspaceIdService = async (
     );
   }
 
-  // Requirement 1: workspace members (EMPLOYEE) can only view their assigned projects
-  if (userRole === WorkspaceRoles.EMPLOYEE && userId) {
-    const isCreator = project.createdBy?._id?.toString() === userId.toString();
-    if (!isCreator) {
-      const member = await MemberModel.findOne({ workspaceId, userId });
-      if (!member) {
-        throw new UnauthorizedException("You do not have access to this project");
-      }
-
-      const directAssoc = await AssociationModel.exists({
-        memberId: member._id,
-        workspaceId,
-        scopeType: AssociationScope.PROJECT,
-        scopeId: project._id,
-        status: AssociationStatus.ACTIVE,
-      });
-
-      if (!directAssoc) {
-        const projectTeamIds: any[] = [];
-        if (project.team) projectTeamIds.push((project.team as any)?._id || project.team);
-        if (project.teams && Array.isArray(project.teams)) {
-          project.teams.forEach((t: any) => projectTeamIds.push(t?._id || t));
-        }
-
-        const teamAssoc = await AssociationModel.exists({
-          memberId: member._id,
-          workspaceId,
-          scopeType: AssociationScope.TEAM,
-          scopeId: { $in: projectTeamIds },
-          status: AssociationStatus.ACTIVE,
-        });
-
-        if (!teamAssoc) {
-          throw new UnauthorizedException("You do not have access to this project");
-        }
-      }
-    }
-  }
-
   return { project };
 };
 
@@ -380,11 +421,51 @@ export const getProjectsByTeamService = async (
   teamId: string,
   pageSize: number = 10,
   pageNumber: number = 1,
+  userId?: string,
+  userRole?: string
 ) => {
-  const query = {
+  const query: Record<string, any> = {
     workspace: workspaceId,
     $or: [{ team: teamId }, { teams: teamId }],
   };
+
+  if (userRole === WorkspaceRoles.EMPLOYEE && userId) {
+    const member = await MemberModel.findOne({ workspaceId, userId }).select(
+      "_id"
+    );
+    if (!member) {
+      return { projects: [], totalCount: 0, totalPages: 0, skip: 0 };
+    }
+
+    const [directAssocs, teamAssocs] = await Promise.all([
+      AssociationModel.find({
+        workspaceId,
+        memberId: member._id,
+        scopeType: AssociationScope.PROJECT,
+        status: AssociationStatus.ACTIVE,
+      }).select("scopeId"),
+      AssociationModel.find({
+        workspaceId,
+        memberId: member._id,
+        scopeType: AssociationScope.TEAM,
+        scopeId: teamId,
+        status: AssociationStatus.ACTIVE,
+      }).select("scopeId"),
+    ]);
+
+    const directProjectIds = directAssocs.map((a) => a.scopeId);
+    const hasTeamAccess = teamAssocs.length > 0;
+
+    query.$and = [
+      {
+        $or: [
+          { createdBy: userId },
+          { _id: { $in: directProjectIds } },
+          ...(hasTeamAccess ? [{ _id: { $exists: true } }] : []),
+        ],
+      },
+    ];
+  }
 
   const totalCount = await ProjectModel.countDocuments(query);
   const skip = (pageNumber - 1) * pageSize;
@@ -406,19 +487,15 @@ export const getProjectsByTeamService = async (
 export const getProjectAnalyticsService = async (
   workspaceId: string,
   projectId: string,
+  userId?: string,
+  userRole?: string
 ) => {
-  const cacheKey = REDIS_KEYS.PROJECT_ANALYTICS(projectId);
+  await assertProjectReadAccess(workspaceId, projectId, userId, userRole);
+
+  const cacheKey = REDIS_KEYS.PROJECT_ANALYTICS(workspaceId, projectId);
   const cached = await getJsonCache<{ analytics: any }>(cacheKey);
   if (cached) {
     return cached;
-  }
-
-  const project = await ProjectModel.findById(projectId);
-
-  if (!project || project.workspace.toString() !== workspaceId.toString()) {
-    throw new NotFoundException(
-      "Project not found or does not belong to this workspace",
-    );
   }
 
   const currentDate = new Date();
@@ -533,8 +610,8 @@ export const updateProjectService = async (
   await project.save();
 
   await deleteCache(
-    REDIS_KEYS.PROJECT_OVERVIEW(projectId),
-    REDIS_KEYS.PROJECT_ANALYTICS(projectId)
+    REDIS_KEYS.PROJECT_OVERVIEW(workspaceId, projectId),
+    REDIS_KEYS.PROJECT_ANALYTICS(workspaceId, projectId)
   );
 
   return { project };
@@ -587,8 +664,8 @@ export const assignTeamsToProjectService = async (
   await project.save();
 
   await deleteCache(
-    REDIS_KEYS.PROJECT_OVERVIEW(projectId),
-    REDIS_KEYS.PROJECT_ANALYTICS(projectId)
+    REDIS_KEYS.PROJECT_OVERVIEW(workspaceId, projectId),
+    REDIS_KEYS.PROJECT_ANALYTICS(workspaceId, projectId)
   );
 
   return { project };
@@ -625,8 +702,8 @@ export const removeTeamFromProjectService = async (
   await project.save();
 
   await deleteCache(
-    REDIS_KEYS.PROJECT_OVERVIEW(projectId),
-    REDIS_KEYS.PROJECT_ANALYTICS(projectId)
+    REDIS_KEYS.PROJECT_OVERVIEW(workspaceId, projectId),
+    REDIS_KEYS.PROJECT_ANALYTICS(workspaceId, projectId)
   );
 
   return { project };
@@ -647,25 +724,31 @@ export const deleteProjectService = async (
     );
   }
 
-  await project.deleteOne();
+  await runInTransaction(async (session) => {
+    await project.deleteOne(session ? { session } : undefined);
 
-  await TaskModel.deleteMany({
-    project: project._id,
-  });
+    await TaskModel.deleteMany(
+      { project: project._id },
+      session ? { session } : undefined
+    );
 
-  await CommentModel.deleteMany({
-    project: project._id,
-  });
+    await CommentModel.deleteMany(
+      { project: project._id },
+      session ? { session } : undefined
+    );
 
-  // Cascade delete associations for this project
-  await AssociationModel.deleteMany({
-    scopeType: AssociationScope.PROJECT,
-    scopeId: project._id,
+    await AssociationModel.deleteMany(
+      {
+        scopeType: AssociationScope.PROJECT,
+        scopeId: project._id,
+      },
+      session ? { session } : undefined
+    );
   });
 
   await deleteCache(
-    REDIS_KEYS.PROJECT_OVERVIEW(projectId),
-    REDIS_KEYS.PROJECT_ANALYTICS(projectId)
+    REDIS_KEYS.PROJECT_OVERVIEW(workspaceId, projectId),
+    REDIS_KEYS.PROJECT_ANALYTICS(workspaceId, projectId)
   );
 
   return project;
@@ -677,8 +760,12 @@ export const deleteProjectService = async (
 export const getProjectOverviewService = async (
   workspaceId: string,
   projectId: string,
+  userId?: string,
+  userRole?: string,
 ) => {
-  const cacheKey = REDIS_KEYS.PROJECT_OVERVIEW(projectId);
+  await assertProjectReadAccess(workspaceId, projectId, userId, userRole);
+
+  const cacheKey = REDIS_KEYS.PROJECT_OVERVIEW(workspaceId, projectId);
   const cached = await getJsonCache<any>(cacheKey);
   if (cached) {
     return cached;
@@ -855,17 +942,15 @@ export const getProjectTeamsService = async (
   workspaceId: string,
   projectId: string,
   filters?: any,
+  userId?: string,
+  userRole?: string,
 ) => {
-  const project = await ProjectModel.findOne({
-    _id: projectId,
-    workspace: workspaceId,
-  });
-
-  if (!project) {
-    throw new NotFoundException(
-      "Project not found or does not belong to this workspace",
-    );
-  }
+  const project = await assertProjectReadAccess(
+    workspaceId,
+    projectId,
+    userId,
+    userRole
+  );
 
   // 1. Collect all assigned team IDs for this project
   const assignedTeamIds = new Set<string>();
@@ -889,10 +974,22 @@ export const getProjectTeamsService = async (
     return { teams: [] };
   }
 
-  const teamDocs = await TeamModel.find({
+  const teamQuery: Record<string, any> = {
     _id: { $in: Array.from(assignedTeamIds).map((id) => new mongoose.Types.ObjectId(id)) },
     workspaceId,
-  }).lean();
+  };
+  if (filters?.status && filters.status.trim() !== "") {
+    teamQuery.status = filters.status.trim();
+  }
+  if (filters?.search && filters.search.trim() !== "") {
+    const safeSearch = escapeRegExp(filters.search.trim());
+    teamQuery.$or = [
+      { name: { $regex: safeSearch, $options: "i" } },
+      { description: { $regex: safeSearch, $options: "i" } },
+    ];
+  }
+
+  const teamDocs = await TeamModel.find(teamQuery).lean();
 
   if (!teamDocs || teamDocs.length === 0) {
     return { teams: [] };
@@ -910,137 +1007,146 @@ export const getProjectTeamsService = async (
     projectMemberMap.set(a.memberId.toString(), a.role);
   });
 
-  // Total project tasks for calculating workload distribution
-  const projectTotalTasks = await TaskModel.countDocuments({
-    project: project._id,
-    workspace: workspaceId,
-  });
-
-  // 2. Build detailed stats for each team
-  const teamsWithStats = await Promise.all(
-    teamDocs.map(async (team) => {
-      // Find all team associations
-      const teamAssocs = await AssociationModel.find({
-        workspaceId,
-        scopeType: AssociationScope.TEAM,
-        scopeId: team._id,
-        status: AssociationStatus.ACTIVE,
-      }).populate({
-        path: "memberId",
-        populate: [
-          { path: "userId", select: "name email profilePicture" },
-          { path: "role", select: "name" },
-        ],
-      });
-
-      // Identify HEAD and LEAD
-      const headAssoc = teamAssocs.find((a) => a.role === AssociationRoles.HEAD);
-      const leadAssoc = teamAssocs.find((a) => a.role === AssociationRoles.LEAD);
-
-      const headUser = (headAssoc?.memberId as any)?.userId;
-      const leadUser = (leadAssoc?.memberId as any)?.userId;
-
-      // Collect user IDs in this team
-      const teamUserIds: mongoose.Types.ObjectId[] = [];
-      const teamProjectMembers: any[] = [];
-
-      teamAssocs.forEach((ta) => {
-        const mem = ta.memberId as any;
-        if (mem?.userId?._id) {
-          teamUserIds.push(mem.userId._id);
-          // Check if this member is also involved in the current project
-          const isProjectMember = projectMemberMap.has(mem._id.toString());
-          if (isProjectMember || assignedTeamIds.has(team._id.toString())) {
-            teamProjectMembers.push({
-              memberId: mem._id,
-              user: mem.userId,
-              workspaceRole: mem.role?.name || "Member",
-              teamRole: ta.role,
-              projectRole: projectMemberMap.get(mem._id.toString()) || null,
-            });
-          }
-        }
-      });
-
-      // Tasks in this project assigned to members of this team
-      const teamTasksCount = await TaskModel.aggregate([
-        {
-          $match: {
-            project: project._id,
-            workspace: new mongoose.Types.ObjectId(workspaceId),
-            assignedTo: { $in: teamUserIds },
-          },
-        },
-        {
-          $group: {
-            _id: null,
-            total: { $sum: 1 },
-            completed: {
-              $sum: { $cond: [{ $eq: ["$status", TaskStatusEnum.DONE] }, 1, 0] },
-            },
-            inProgress: {
-              $sum: { $cond: [{ $eq: ["$status", TaskStatusEnum.IN_PROGRESS] }, 1, 0] },
-            },
-          },
-        },
-      ]);
-
-      const tStats = teamTasksCount[0] || { total: 0, completed: 0, inProgress: 0 };
-      const teamTotalTasks = tStats.total;
-      const teamCompletedTasks = tStats.completed;
-      const teamPendingTasks = teamTotalTasks - teamCompletedTasks;
-      const completionPercentage =
-        teamTotalTasks > 0 ? Math.round((teamCompletedTasks / teamTotalTasks) * 100) : 0;
-      const workloadDistribution =
-        projectTotalTasks > 0 ? Math.round((teamTotalTasks / projectTotalTasks) * 100) : 0;
-
-      // Compute task count for each member in this project
-      const membersWithTaskCount = await Promise.all(
-        teamProjectMembers.map(async (m) => {
-          const count = await TaskModel.countDocuments({
-            project: project._id,
-            workspace: workspaceId,
-            assignedTo: m.user._id,
-          });
-          return {
-            ...m,
-            taskCount: count,
-          };
-        }),
-      );
-
-      return {
-        _id: team._id,
-        name: team.name,
-        slug: team.slug,
-        description: team.description,
-        status: team.status,
-        head: headUser
-          ? {
-              _id: headUser._id,
-              name: headUser.name,
-              email: headUser.email,
-              profilePicture: headUser.profilePicture,
-            }
-          : null,
-        lead: leadUser
-          ? {
-              _id: leadUser._id,
-              name: leadUser.name,
-              email: leadUser.email,
-              profilePicture: leadUser.profilePicture,
-            }
-          : null,
-        totalMembers: teamAssocs.length,
-        members: membersWithTaskCount,
-        totalTasks: teamTotalTasks,
-        completedTasks: teamCompletedTasks,
-        pendingTasks: teamPendingTasks,
-        completionPercentage,
-        workloadDistribution,
-      };
+  // Batch fetch all team associations & project tasks once (eliminates O(T * M) queries)
+  const [allTeamAssocs, projectTasks] = await Promise.all([
+    AssociationModel.find({
+      workspaceId,
+      scopeType: AssociationScope.TEAM,
+      scopeId: { $in: teamDocs.map((t) => t._id) },
+      status: AssociationStatus.ACTIVE,
+    }).populate({
+      path: "memberId",
+      populate: [
+        { path: "userId", select: "name email profilePicture" },
+        { path: "role", select: "name" },
+      ],
     }),
-  );
+    TaskModel.find({
+      project: project._id,
+      workspace: workspaceId,
+    })
+      .select("assignedTo status")
+      .lean(),
+  ]);
+
+  const projectTotalTasks = projectTasks.length;
+
+  const teamAssocsByTeamId = new Map<string, typeof allTeamAssocs>();
+  for (const ta of allTeamAssocs) {
+    const tid = ta.scopeId?.toString();
+    if (!tid) continue;
+    const list = teamAssocsByTeamId.get(tid) || [];
+    list.push(ta);
+    teamAssocsByTeamId.set(tid, list);
+  }
+
+  const userTaskCountMap = new Map<string, number>();
+  for (const task of projectTasks) {
+    const assignees = Array.isArray(task.assignedTo)
+      ? task.assignedTo
+      : task.assignedTo
+      ? [task.assignedTo]
+      : [];
+    for (const a of assignees) {
+      const uid = a?.toString();
+      if (uid) {
+        userTaskCountMap.set(uid, (userTaskCountMap.get(uid) || 0) + 1);
+      }
+    }
+  }
+
+  // 2. Build detailed stats for each team in memory
+  const teamsWithStats = teamDocs.map((team) => {
+    const teamAssocs = teamAssocsByTeamId.get(team._id.toString()) || [];
+
+    const headAssoc = teamAssocs.find((a) => a.role === AssociationRoles.HEAD);
+    const leadAssoc = teamAssocs.find((a) => a.role === AssociationRoles.LEAD);
+
+    const headUser = (headAssoc?.memberId as any)?.userId;
+    const leadUser = (leadAssoc?.memberId as any)?.userId;
+
+    const teamUserIdSet = new Set<string>();
+    const teamProjectMembers: any[] = [];
+
+    teamAssocs.forEach((ta) => {
+      const mem = ta.memberId as any;
+      if (mem?.userId?._id) {
+        const uid = mem.userId._id.toString();
+        teamUserIdSet.add(uid);
+        const isProjectMember = projectMemberMap.has(mem._id.toString());
+        if (isProjectMember || assignedTeamIds.has(team._id.toString())) {
+          teamProjectMembers.push({
+            memberId: mem._id,
+            user: mem.userId,
+            workspaceRole: mem.role?.name || "Member",
+            teamRole: ta.role,
+            projectRole: projectMemberMap.get(mem._id.toString()) || null,
+            taskCount: userTaskCountMap.get(uid) || 0,
+          });
+        }
+      }
+    });
+
+    let teamTotalTasks = 0;
+    let teamCompletedTasks = 0;
+    for (const task of projectTasks) {
+      const assignees = Array.isArray(task.assignedTo)
+        ? task.assignedTo
+        : task.assignedTo
+        ? [task.assignedTo]
+        : [];
+      const touchesTeam = assignees.some((a) =>
+        a ? teamUserIdSet.has(a.toString()) : false
+      );
+      if (touchesTeam) {
+        teamTotalTasks += 1;
+        if (task.status === TaskStatusEnum.DONE) {
+          teamCompletedTasks += 1;
+        }
+      }
+    }
+
+    const teamPendingTasks = teamTotalTasks - teamCompletedTasks;
+    const completionPercentage =
+      teamTotalTasks > 0
+        ? Math.round((teamCompletedTasks / teamTotalTasks) * 100)
+        : 0;
+    const workloadDistribution =
+      projectTotalTasks > 0
+        ? Math.round((teamTotalTasks / projectTotalTasks) * 100)
+        : 0;
+
+    return {
+      _id: team._id,
+      name: team.name,
+      slug: team.slug,
+      description: team.description,
+      status: team.status,
+      head: headUser
+        ? {
+            _id: headUser._id,
+            name: headUser.name,
+            email: headUser.email,
+            profilePicture: headUser.profilePicture,
+          }
+        : null,
+      lead: leadUser
+        ? {
+            _id: leadUser._id,
+            name: leadUser.name,
+            email: leadUser.email,
+            profilePicture: leadUser.profilePicture,
+          }
+        : null,
+      totalMembers: teamAssocs.length,
+      members: teamProjectMembers,
+      totalTasks: teamTotalTasks,
+      completedTasks: teamCompletedTasks,
+      pendingTasks: teamPendingTasks,
+      completionPercentage,
+      workloadDistribution,
+    };
+  });
 
   return { teams: teamsWithStats };
 };
@@ -1052,17 +1158,15 @@ export const getProjectMembersService = async (
   workspaceId: string,
   projectId: string,
   filters?: any,
+  userId?: string,
+  userRole?: string,
 ) => {
-  const project = await ProjectModel.findOne({
-    _id: projectId,
-    workspace: workspaceId,
-  });
-
-  if (!project) {
-    throw new NotFoundException(
-      "Project not found or does not belong to this workspace",
-    );
-  }
+  const project = await assertProjectReadAccess(
+    workspaceId,
+    projectId,
+    userId,
+    userRole
+  );
 
   // 1. Collect all assigned team IDs for this project
   const assignedTeamIds: mongoose.Types.ObjectId[] = [];
@@ -1212,6 +1316,12 @@ export const getProjectMembersService = async (
         assignedTo: { $in: userIds },
       },
     },
+    { $unwind: "$assignedTo" },
+    {
+      $match: {
+        assignedTo: { $in: userIds },
+      },
+    },
     {
       $group: {
         _id: "$assignedTo",
@@ -1296,21 +1406,53 @@ export const getProjectMembersService = async (
     }
   );
 
-  // Sort: HEAD first, then LEAD, then MEMBER, then by task count descending
+  // Apply query filters if provided
+  let filteredMembers = members;
+  if (filters?.teamId && filters.teamId.trim() !== "") {
+    const filterTeamId = filters.teamId.trim();
+    filteredMembers = filteredMembers.filter((m) =>
+      m.teams.some((t: any) => t._id?.toString() === filterTeamId)
+    );
+  }
+  if (filters?.role && filters.role.trim() !== "") {
+    const filterRole = filters.role.trim().toUpperCase();
+    filteredMembers = filteredMembers.filter(
+      (m) => m.projectRole?.toUpperCase() === filterRole
+    );
+  }
+  if (filters?.search && filters.search.trim() !== "") {
+    const term = filters.search.trim().toLowerCase();
+    filteredMembers = filteredMembers.filter(
+      (m) =>
+        m.user.name.toLowerCase().includes(term) ||
+        m.user.email.toLowerCase().includes(term)
+    );
+  }
+
+  // Sort according to filters.sortBy or default: HEAD first, then LEAD, then MEMBER
   const rolePriority: Record<string, number> = {
     HEAD: 1,
     LEAD: 2,
     MEMBER: 3,
   };
 
-  members.sort((a, b) => {
+  filteredMembers.sort((a, b) => {
+    if (filters?.sortBy === "tasks") {
+      return b.totalAssignedTasks - a.totalAssignedTasks;
+    }
+    if (filters?.sortBy === "completion") {
+      return b.completionPercentage - a.completionPercentage;
+    }
+    if (filters?.sortBy === "name") {
+      return a.user.name.localeCompare(b.user.name);
+    }
     const pA = rolePriority[a.projectRole] || 4;
     const pB = rolePriority[b.projectRole] || 4;
     if (pA !== pB) return pA - pB;
     return b.totalAssignedTasks - a.totalAssignedTasks;
   });
 
-  return { members };
+  return { members: filteredMembers };
 };
 
 //********************************
@@ -1320,17 +1462,10 @@ export const getProjectMemberTasksService = async (
   workspaceId: string,
   projectId: string,
   userId: string,
+  currentUserId?: string,
+  userRole?: string,
 ) => {
-  const project = await ProjectModel.findOne({
-    _id: projectId,
-    workspace: workspaceId,
-  });
-
-  if (!project) {
-    throw new NotFoundException(
-      "Project not found or does not belong to this workspace",
-    );
-  }
+  await assertProjectReadAccess(workspaceId, projectId, currentUserId, userRole);
 
   const tasks = await TaskModel.find({
     project: projectId,

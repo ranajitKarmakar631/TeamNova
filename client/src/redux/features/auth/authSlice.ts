@@ -1,5 +1,5 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { createAsyncThunk, createSlice, PayloadAction } from "@reduxjs/toolkit";
+import { clearAppQueryCache } from "@/lib/query-client";
 import {
   getCurrentUserApi as getCurrentUserQueryFn,
   logoutApi as logoutMutationFn,
@@ -154,8 +154,10 @@ export const logoutUser = createAsyncThunk(
   async (_, { rejectWithValue }) => {
     try {
       await logoutMutationFn();
+      clearAppQueryCache();
       return true;
     } catch (err: any) {
+      clearAppQueryCache();
       return rejectWithValue(err.response?.data || err.message);
     }
   }

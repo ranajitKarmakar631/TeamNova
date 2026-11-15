@@ -55,6 +55,7 @@ import {
 } from "@/constant";
 import useWorkspaceId from "@/hooks/use-workspace-id";
 import { useQueryClient } from "@tanstack/react-query";
+import { ConfirmDialog } from "@/components/resuable/confirm-dialog";
 import { useWorkspaceQuery } from "@/features/workspace";
 import {
   useProjectMembersQuery,
@@ -156,8 +157,9 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
     : task.assignedTo
     ? [task.assignedTo]
     : [];
-  const [selectedAssignee, setSelectedAssignee] =
-    useState<TaskAssigneeType | null>(initialAssignees[0] || null);
+  const [selectedAssignees, setSelectedAssignees] =
+    useState<TaskAssigneeType[]>(initialAssignees);
+  const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
 
   // Due Date
   const [dueDate, setDueDate] = useState<Date | undefined>(
@@ -185,7 +187,7 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
       : task.assignedTo
       ? [task.assignedTo]
       : [];
-    setSelectedAssignee(assignees[0] || null);
+    setSelectedAssignees(assignees);
     setDueDate(task.dueDate ? new Date(task.dueDate) : undefined);
     setSelectedProjectId(task.project?._id || "");
     setSelectedTeamId(task.team?._id || null);
@@ -276,10 +278,11 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
 
   // Generic patch helper
   const handleFieldChange = async (updates: Record<string, any>) => {
+    const projectIdForTask = task.project?._id || selectedProjectId || "";
     try {
       await updateTask({
         taskId: task._id,
-        projectId: selectedProjectId || task.project?._id || "",
+        projectId: projectIdForTask,
         workspaceId,
         data: {
           title: updates.title ?? title,
@@ -289,10 +292,8 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
           assignedTo:
             updates.assignedTo !== undefined
               ? updates.assignedTo
-              : selectedAssignee
-              ? [selectedAssignee._id]
-              : [],
-          teamId: updates.teamId !== undefined ? updates.teamId : selectedTeamId,
+              : selectedAssignees.map((a) => a._id),
+          ...(updates.teamId !== undefined ? { teamId: updates.teamId } : {}),
           dueDate:
             updates.dueDate !== undefined
               ? updates.dueDate
@@ -326,17 +327,13 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
     });
   };
 
-  const handleDeleteTask = async () => {
-    if (
-      confirm(
-        `Are you sure you want to permanently delete task "${task.title}"?`
-      )
-    ) {
-      await deleteTask({
-        workspaceId,
-        taskId: task._id,
-      });
-    }
+  const handleConfirmDeleteTask = async () => {
+    await deleteTask({
+      workspaceId,
+      taskId: task._id,
+      projectId: selectedProjectId || task.project?._id || "",
+    });
+    setIsDeleteConfirmOpen(false);
   };
 
   const handleSaveTitle = async () => {
@@ -584,27 +581,36 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
                           className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg border border-border/60 bg-background hover:bg-muted/40 text-xs font-medium text-foreground transition-colors cursor-pointer"
                         >
                           <div className="flex items-center gap-2 truncate">
-                            {selectedAssignee ? (
+                            {selectedAssignees.length > 0 ? (
                               <>
-                                <Avatar className="h-5 w-5 text-[9px]">
-                                  {selectedAssignee.profilePicture && (
-                                    <AvatarImage
-                                      src={selectedAssignee.profilePicture}
-                                      alt={selectedAssignee.name}
-                                    />
-                                  )}
-                                  <AvatarFallback
-                                    className={`${getAvatarColor(
-                                      selectedAssignee.name
-                                    )} text-white font-medium`}
-                                  >
-                                    {getAvatarFallbackText(
-                                      selectedAssignee.name
-                                    )}
-                                  </AvatarFallback>
-                                </Avatar>
+                                <div className="flex -space-x-1.5 shrink-0">
+                                  {selectedAssignees.slice(0, 2).map((assignee) => (
+                                    <Avatar
+                                      key={assignee._id}
+                                      className="h-5 w-5 text-[9px] ring-1 ring-background"
+                                    >
+                                      {assignee.profilePicture && (
+                                        <AvatarImage
+                                          src={assignee.profilePicture}
+                                          alt={assignee.name}
+                                        />
+                                      )}
+                                      <AvatarFallback
+                                        className={`${getAvatarColor(
+                                          assignee.name
+                                        )} text-white font-medium`}
+                                      >
+                                        {getAvatarFallbackText(assignee.name)}
+                                      </AvatarFallback>
+                                    </Avatar>
+                                  ))}
+                                </div>
                                 <span className="truncate">
-                                  {selectedAssignee.name}
+                                  {selectedAssignees.length === 1
+                                    ? selectedAssignees[0].name
+                                    : `${selectedAssignees[0].name} +${
+                                        selectedAssignees.length - 1
+                                      }`}
                                 </span>
                               </>
                             ) : (
@@ -619,87 +625,79 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
                       <DropdownMenuContent align="start" className="w-56 max-h-60 overflow-y-auto scrollbar-no-track">
                         <DropdownMenuItem
                           onClick={() => {
-                            setSelectedAssignee(null);
+                            setSelectedAssignees([]);
                             handleFieldChange({ assignedTo: [] });
                           }}
                           className="text-xs text-muted-foreground cursor-pointer"
                         >
-                          Unassigned
+                          Clear all assignees
                         </DropdownMenuItem>
-                        {availableMembers.map((member) => (
-                          <DropdownMenuItem
-                            key={member._id}
-                            onClick={() => {
-                              const newAssignee = {
-                                _id: member._id,
-                                name: member.name,
-                                profilePicture: member.profilePicture,
-                              };
-                              setSelectedAssignee(newAssignee);
-                              handleFieldChange({
-                                assignedTo: [member._id],
-                              });
-                            }}
-                            className="flex items-center gap-2 text-xs cursor-pointer font-medium"
-                          >
-                            <Avatar className="h-5 w-5 text-[9px]">
-                              {member.profilePicture && (
-                                <AvatarImage
-                                  src={member.profilePicture}
-                                  alt={member.name}
-                                />
+                        {availableMembers.map((member) => {
+                          const isSelected = selectedAssignees.some(
+                            (a) => a._id === member._id
+                          );
+                          return (
+                            <DropdownMenuItem
+                              key={member._id}
+                              onClick={() => {
+                                const newAssignee = {
+                                  _id: member._id,
+                                  name: member.name,
+                                  profilePicture: member.profilePicture,
+                                };
+                                const nextAssignees = isSelected
+                                  ? selectedAssignees.filter(
+                                      (a) => a._id !== member._id
+                                    )
+                                  : [...selectedAssignees, newAssignee];
+                                setSelectedAssignees(nextAssignees);
+                                handleFieldChange({
+                                  assignedTo: nextAssignees.map((a) => a._id),
+                                });
+                              }}
+                              className="flex items-center gap-2 text-xs cursor-pointer font-medium"
+                            >
+                              <Avatar className="h-5 w-5 text-[9px]">
+                                {member.profilePicture && (
+                                  <AvatarImage
+                                    src={member.profilePicture}
+                                    alt={member.name}
+                                  />
+                                )}
+                                <AvatarFallback
+                                  className={`${getAvatarColor(
+                                    member.name
+                                  )} text-white`}
+                                >
+                                  {getAvatarFallbackText(member.name)}
+                                </AvatarFallback>
+                              </Avatar>
+                              <span className="truncate flex-1">{member.name}</span>
+                              {isSelected && (
+                                <Check className="h-3.5 w-3.5 text-primary shrink-0" />
                               )}
-                              <AvatarFallback
-                                className={`${getAvatarColor(
-                                  member.name
-                                )} text-white`}
-                              >
-                                {getAvatarFallbackText(member.name)}
-                              </AvatarFallback>
-                            </Avatar>
-                            <span className="truncate">{member.name}</span>
-                          </DropdownMenuItem>
-                        ))}
+                            </DropdownMenuItem>
+                          );
+                        })}
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </div>
 
-                  {/* Project Dropdown */}
+                  {/* Project (immutable scope for task) */}
                   <div>
                     <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground mb-1">
                       <Folder className="h-3 w-3" />
                       <span>Project</span>
                     </div>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <button
-                          type="button"
-                          className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg border border-border/60 bg-background hover:bg-muted/40 text-xs font-medium text-foreground transition-colors cursor-pointer"
-                        >
-                          <div className="flex items-center gap-2 truncate">
-                            <span className="h-2 w-2 rounded-full bg-indigo-500" />
-                            <span className="truncate">
-                              {currentProject?.name || "Select Project"}
-                            </span>
-                          </div>
-                          <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                        </button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start" className="w-52">
-                        {projects.map((proj) => (
-                          <DropdownMenuItem
-                            key={proj._id}
-                            onClick={() => {
-                              setSelectedProjectId(proj._id);
-                            }}
-                            className="flex items-center gap-2 text-xs cursor-pointer font-medium"
-                          >
-                            <span>{proj.emoji || "📁"}</span>
-                            <span className="truncate">{proj.name}</span>
-                          </DropdownMenuItem>
-                        ))}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                    <div
+                      title="Tasks remain scoped to their originating project"
+                      className="w-full flex items-center gap-2 px-3 py-1.5 rounded-lg border border-border/50 bg-muted/20 text-xs font-medium text-foreground"
+                    >
+                      <span className="h-2 w-2 rounded-full bg-indigo-500 shrink-0" />
+                      <span className="truncate">
+                        {currentProject?.name || "Project"}
+                      </span>
+                    </div>
                   </div>
 
                   {/* Due Date Popover */}
@@ -961,7 +959,7 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
               type="button"
               variant="ghost"
               size="sm"
-              onClick={handleDeleteTask}
+              onClick={() => setIsDeleteConfirmOpen(true)}
               disabled={isDeleting}
               className="text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 gap-1.5 p-0 h-auto"
             >
@@ -984,6 +982,16 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
           </div>
         </SheetContent>
       </SheetPortal>
+
+      <ConfirmDialog
+        isOpen={isDeleteConfirmOpen}
+        isLoading={isDeleting}
+        onClose={() => setIsDeleteConfirmOpen(false)}
+        onConfirm={handleConfirmDeleteTask}
+        title="Delete task"
+        description={`Are you sure you want to permanently delete task "${task.title}"?`}
+        confirmText="Delete"
+      />
     </Sheet>
   );
 };

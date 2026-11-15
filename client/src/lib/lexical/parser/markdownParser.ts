@@ -66,6 +66,22 @@ const isBlank = (line: string) => line.trim() === '';
 const isBlockStart = (line: string) =>
   /^(```|#{1,6}\s|>|\s*[-*+]\s|\s*\d+[.)]\s)/.test(line);
 
+const SAFE_URL_PROTOCOLS = new Set(['http:', 'https:', 'mailto:']);
+
+function sanitizeMarkdownUrl(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('#') || (trimmed.startsWith('/') && !trimmed.startsWith('//'))) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return SAFE_URL_PROTOCOLS.has(parsed.protocol.toLowerCase()) ? trimmed : null;
+  } catch {
+    return null;
+  }
+}
+
 /* -------------------------------------------------------------------------- */
 /*  Types                                                                     */
 /* -------------------------------------------------------------------------- */
@@ -132,7 +148,12 @@ export function parseInline(text: string, formats: string[] = []): InlineSegment
         ...parseInline(italic ?? underscoreItalic, [...formats, 'italic'])
       );
     } else if (linkText !== undefined && url !== undefined) {
-      out.push({ link: url, children: parseInline(linkText, formats) });
+      const safeUrl = sanitizeMarkdownUrl(url);
+      if (safeUrl) {
+        out.push({ link: safeUrl, children: parseInline(linkText, formats) });
+      } else {
+        out.push(...parseInline(linkText, formats));
+      }
     }
 
     last = match.index + whole.length;
@@ -249,9 +270,14 @@ function appendInline(parent: any, segments: InlineSegment[]) {
       const mentionNode = $createMentionNode(seg.mention, seg.mentionId);
       parent.append(mentionNode);
     } else if ('link' in seg) {
-      const link = $createLinkNode(seg.link);
-      appendInline(link, seg.children);
-      parent.append(link);
+      const safeUrl = sanitizeMarkdownUrl(seg.link);
+      if (safeUrl) {
+        const link = $createLinkNode(safeUrl);
+        appendInline(link, seg.children);
+        parent.append(link);
+      } else {
+        appendInline(parent, seg.children);
+      }
     } else if ('text' in seg && seg.text) {
       const node = $createTextNode(seg.text);
       seg.formats.forEach((format: any) => node.toggleFormat(format));

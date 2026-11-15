@@ -1,30 +1,13 @@
-import { ReactNode, useState } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ReactNode } from "react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { appQueryClient } from "@/lib/query-client";
 
 interface Props {
   children: ReactNode;
 }
 
 export default function QueryProvider({ children }: Props) {
-  const [queryClient] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          queries: {
-            refetchOnWindowFocus: false,
-            staleTime: 30 * 1000,
-            retry: (failureCount, error) => {
-              if (failureCount < 2 && error?.message === "Network Error") {
-                return true;
-              }
-              return false;
-            },
-            retryDelay: 0,
-          },
-        },
-      })
-  );
   return (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={appQueryClient}>{children}</QueryClientProvider>
   );
 }

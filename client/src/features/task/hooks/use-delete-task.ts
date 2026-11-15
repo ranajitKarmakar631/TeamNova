@@ -8,7 +8,7 @@ export const useDeleteTaskMutation = (
   options?: UseMutationOptions<
     { message: string },
     CustomError,
-    { workspaceId: string; taskId: string }
+    { workspaceId: string; taskId: string; projectId?: string }
   >
 ) => {
   const queryClient = useQueryClient();
@@ -23,8 +23,26 @@ export const useDeleteTaskMutation = (
       queryClient.invalidateQueries({
         queryKey: workspaceKeys.analytics(variables.workspaceId),
       });
+      if (variables.projectId) {
+        queryClient.invalidateQueries({
+          queryKey: ["project-analytics", variables.projectId],
+        });
+        queryClient.invalidateQueries({
+          queryKey: ["project-overview", variables.projectId],
+        });
+        queryClient.invalidateQueries({
+          queryKey: ["project-members", variables.projectId],
+        });
+        queryClient.invalidateQueries({
+          queryKey: ["project-teams", variables.projectId],
+        });
+      } else {
+        queryClient.invalidateQueries({ queryKey: ["project-analytics"] });
+        queryClient.invalidateQueries({ queryKey: ["project-overview"] });
+        queryClient.invalidateQueries({ queryKey: ["project-members"] });
+        queryClient.invalidateQueries({ queryKey: ["project-teams"] });
+      }
       options?.onSuccess?.(data, variables, context);
     },
   });
 };
-

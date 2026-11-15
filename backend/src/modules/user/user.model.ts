@@ -30,7 +30,7 @@ const userSchema = new Schema<UserDocument>(
       trim: true,
       lowercase: true,
     },
-    password: { type: String, select: true },
+    password: { type: String, select: false },
     profilePicture: {
       type: String,
       default: null,
@@ -63,6 +63,7 @@ userSchema.methods.omitPassword = function (): Omit<UserDocument, "password"> {
 };
 
 userSchema.methods.comparePassword = async function (value: string) {
+  if (!this.password) return false;
   return compareValue(value, this.password);
 };
 

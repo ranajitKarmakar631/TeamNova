@@ -27,11 +27,15 @@ export const sendNotificationViaSocket = (
 
 export const sendUnreadCountViaSocket = (
   userId: string,
-  unreadCount: number
+  unreadCount: number,
+  workspaceId?: string | null
 ): boolean => {
   try {
     const io = getIO();
-    io.to(`user:${userId}`).emit("notification:unread_count", { unreadCount });
+    io.to(`user:${userId}`).emit("notification:unread_count", {
+      unreadCount,
+      ...(workspaceId ? { workspaceId } : {}),
+    });
     return true;
   } catch (error) {
     console.warn(
@@ -45,13 +49,15 @@ export const sendUnreadCountViaSocket = (
 export const sendNotificationReadViaSocket = (
   userId: string,
   notificationId: string,
-  unreadCount: number
+  unreadCount: number,
+  workspaceId?: string | null
 ): boolean => {
   try {
     const io = getIO();
     io.to(`user:${userId}`).emit("notification:read", {
       notificationId,
       unreadCount,
+      ...(workspaceId ? { workspaceId } : {}),
     });
     return true;
   } catch (error) {
@@ -63,10 +69,16 @@ export const sendNotificationReadViaSocket = (
   }
 };
 
-export const sendAllNotificationsReadViaSocket = (userId: string): boolean => {
+export const sendAllNotificationsReadViaSocket = (
+  userId: string,
+  workspaceId?: string | null
+): boolean => {
   try {
     const io = getIO();
-    io.to(`user:${userId}`).emit("notification:all_read", { unreadCount: 0 });
+    io.to(`user:${userId}`).emit("notification:all_read", {
+      unreadCount: 0,
+      ...(workspaceId ? { workspaceId } : {}),
+    });
     return true;
   } catch (error) {
     console.warn(
@@ -80,13 +92,15 @@ export const sendAllNotificationsReadViaSocket = (userId: string): boolean => {
 export const sendNotificationDeletedViaSocket = (
   userId: string,
   notificationId: string,
-  unreadCount: number
+  unreadCount: number,
+  workspaceId?: string | null
 ): boolean => {
   try {
     const io = getIO();
     io.to(`user:${userId}`).emit("notification:deleted", {
       notificationId,
       unreadCount,
+      ...(workspaceId ? { workspaceId } : {}),
     });
     return true;
   } catch (error) {
@@ -104,18 +118,32 @@ export const registerNotificationSocketEvents = (
   const userId = socket.data?.userId;
   if (!userId) return;
 
-  socket.on("notification:get_unread", async () => {
-    try {
-      const NotificationModel = (await import("./notification.model")).default;
-      const count = await NotificationModel.countDocuments({
-        recipient: userId,
-        isRead: false,
-      });
-      socket.emit("notification:unread_count", { unreadCount: count });
-    } catch (err) {
-      console.error("[Socket] Failed to get unread notifications count:", err);
+  socket.on(
+    "notification:get_unread",
+    async (payload?: { workspaceId?: string }) => {
+      try {
+        const NotificationModel = (await import("./notification.model")).default;
+        const mongoose = (await import("mongoose")).default;
+        const filter: Record<string, any> = {
+          recipient: userId,
+          isRead: false,
+        };
+        if (
+          payload?.workspaceId &&
+          mongoose.isValidObjectId(payload.workspaceId)
+        ) {
+          filter.workspace = new mongoose.Types.ObjectId(payload.workspaceId);
+        }
+        const count = await NotificationModel.countDocuments(filter);
+        socket.emit("notification:unread_count", {
+          unreadCount: count,
+          ...(payload?.workspaceId ? { workspaceId: payload.workspaceId } : {}),
+        });
+      } catch (err) {
+        console.error("[Socket] Failed to get unread notifications count:", err);
+      }
     }
-  });
+  );
 
   socket.on(
     "notification:mark_read",

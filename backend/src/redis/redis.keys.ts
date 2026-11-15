@@ -13,9 +13,14 @@ export const REDIS_KEYS = {
 
   // --- Projects & Tasks ---
   PROJECT_DETAILS: (projectId: string) => `project:${projectId}:details`,
-  PROJECT_OVERVIEW: (projectId: string) => `project:${projectId}:overview`,
-  PROJECT_ANALYTICS: (projectId: string) => `project:${projectId}:analytics`,
+  PROJECT_OVERVIEW: (workspaceId: string, projectId: string) =>
+    `workspace:${workspaceId}:project:${projectId}:overview`,
+  PROJECT_ANALYTICS: (workspaceId: string, projectId: string) =>
+    `workspace:${workspaceId}:project:${projectId}:analytics`,
   TASK_DETAILS: (taskId: string) => `task:${taskId}:details`,
+  TASK_COUNTER: (workspaceId: string) => `workspace:${workspaceId}:task-counter`,
+  WORKSPACE_ONLINE_USERS: (workspaceId: string) =>
+    `workspace:${workspaceId}:online-users`,
 
   // --- Notifications ---
   NOTIFICATION_UNREAD_COUNT: (userId: string, workspaceId?: string) =>

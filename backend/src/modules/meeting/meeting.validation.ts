@@ -41,7 +41,14 @@ export const createMeetingSchema = z.object({
   startAt: z.string().or(z.date()),
   endAt: z.string().or(z.date()),
   timezone: z.string().trim().optional().default("UTC"),
-  meetingLink: z.string().trim().optional().default(""),
+  meetingLink: z
+    .string()
+    .trim()
+    .refine((v) => !v || /^https?:\/\//i.test(v), {
+      message: "Meeting link must be an HTTP or HTTPS URL",
+    })
+    .optional()
+    .default(""),
   meetingProvider: z.string().trim().optional().default("GOOGLE_MEET"),
   participantUserIds: z.array(z.string().trim()).optional().default([]),
   coOrganizerIds: z.array(z.string().trim()).optional().default([]),
@@ -64,7 +71,13 @@ export const createMeetingSchema = z.object({
 export const updateMeetingSchema = z.object({
   title: z.string().trim().min(1).max(200).optional(),
   description: z.string().optional(),
-  meetingLink: z.string().trim().optional(),
+  meetingLink: z
+    .string()
+    .trim()
+    .refine((v) => !v || /^https?:\/\//i.test(v), {
+      message: "Meeting link must be an HTTP or HTTPS URL",
+    })
+    .optional(),
   meetingProvider: z.string().trim().optional(),
   reminderSettings: reminderSettingsSchema.optional(),
   agendaSubmissionDeadline: z.string().or(z.date()).optional().nullable(),

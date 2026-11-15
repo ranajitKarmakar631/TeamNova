@@ -1,9 +1,10 @@
 /**
- * TaskNova End-to-End Encryption (E2EE) Utility
- * 
- * Provides client-side AES-256-GCM authenticated encryption for task comments.
- * The server only stores encrypted ciphertexts and random IVs, ensuring zero-knowledge
- * comment privacy.
+ * TaskNova Comment Payload Encryption Utility
+ *
+ * Provides client-side AES-256-GCM authenticated encryption (version "1.0") for task comments
+ * using a workspace-scoped deterministic SHA-256 key. Because workspace members derive the shared
+ * workspace key deterministically, this provides application-layer encryption before storage
+ * (not per-user asymmetric zero-knowledge E2EE). Keeps version "1.0" decryption compatible.
  */
 
 export interface EncryptedPayload {
@@ -75,7 +76,7 @@ export const getWorkspaceEncryptionKey = async (workspaceId: string): Promise<Cr
 /**
  * Encrypt comment content with AES-256-GCM.
  * Handles Lexical JSON AST objects or plaintext strings.
- * Falls back gracefully to original content if Web Crypto is unavailable.
+ * Throws if Web Crypto is unavailable or encryption fails instead of falling back to plaintext.
  */
 export const encryptCommentContent = async (
   content: any,
@@ -83,19 +84,22 @@ export const encryptCommentContent = async (
 ): Promise<any> => {
   if (!content) return content;
 
-  try {
-    const cryptoObj = typeof window !== "undefined" ? window.crypto : (globalThis as any).crypto;
-    if (!cryptoObj?.subtle) {
-      console.warn("[E2EE] Web Crypto API not available, sending plaintext");
-      return content;
-    }
+  const cryptoObj =
+    typeof window !== "undefined" ? window.crypto : (globalThis as any).crypto;
+  if (!cryptoObj?.subtle) {
+    throw new Error(
+      "Web Crypto API is unavailable; refusing to store comment unencrypted."
+    );
+  }
 
+  try {
     const key = await getWorkspaceEncryptionKey(workspaceId);
 
     // 12-byte IV is standard and optimal for AES-GCM
     const iv = cryptoObj.getRandomValues(new Uint8Array(12));
 
-    const textToEncrypt = typeof content === "string" ? content : JSON.stringify(content);
+    const textToEncrypt =
+      typeof content === "string" ? content : JSON.stringify(content);
     const encodedData = new TextEncoder().encode(textToEncrypt);
 
     const encryptedBuffer = await cryptoObj.subtle.encrypt(
@@ -115,8 +119,8 @@ export const encryptCommentContent = async (
       version: "1.0",
     };
   } catch (err) {
-    console.warn("[E2EE] Encryption failed, sending plaintext fallback:", err);
-    return content;
+    console.error("[E2EE] Comment encryption failed:", err);
+    throw new Error("Unable to encrypt comment content securely.");
   }
 };
 

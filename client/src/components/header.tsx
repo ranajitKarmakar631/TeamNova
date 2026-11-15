@@ -45,6 +45,12 @@ const Header = () => {
     if (pathname.includes("/tasks")) {
       return [{ label: "Tasks" }];
     }
+    if (pathname.includes("/meetings")) {
+      return [{ label: "Meetings" }];
+    }
+    if (pathname.includes("/chat")) {
+      return [{ label: "Chat" }];
+    }
     if (pathname.includes("/members")) {
       return [{ label: "Members" }];
     }

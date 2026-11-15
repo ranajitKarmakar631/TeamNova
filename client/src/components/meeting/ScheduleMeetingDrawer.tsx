@@ -42,6 +42,51 @@ import {
 import useProjectsQuery from "@/features/project/hooks/use-projects";
 import useTeamsQuery from "@/features/team/hooks/use-teams";
 import useWorkspaceMembersQuery from "@/features/member/hooks/use-workspace-members";
+import { toast } from "@/hooks/use-toast";
+
+/** Convert wall-clock date/time strings in an IANA timezone to a UTC ISO string. */
+function zonedDateTimeToIso(
+  dateStr: string,
+  timeStr: string,
+  timeZone: string
+): string {
+  const [year, month, day] = dateStr.split("-").map(Number);
+  const [hour, minute] = timeStr.split(":").map(Number);
+  const utcGuess = Date.UTC(year, month - 1, day, hour, minute, 0, 0);
+
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+
+  const getOffsetMs = (timestamp: number): number => {
+    const parts = formatter.formatToParts(new Date(timestamp));
+    const lookup: Record<string, string> = {};
+    for (const p of parts) {
+      if (p.type !== "literal") lookup[p.type] = p.value;
+    }
+    const parsedHour = lookup.hour === "24" ? 0 : Number(lookup.hour);
+    const tzWallMs = Date.UTC(
+      Number(lookup.year),
+      Number(lookup.month) - 1,
+      Number(lookup.day),
+      parsedHour,
+      Number(lookup.minute),
+      Number(lookup.second)
+    );
+    return tzWallMs - timestamp;
+  };
+
+  const firstPass = utcGuess - getOffsetMs(utcGuess);
+  const secondPass = utcGuess - getOffsetMs(firstPass);
+  return new Date(secondPass).toISOString();
+}
 
 interface ScheduleMeetingDrawerProps {
   workspaceId: string;
@@ -85,7 +130,10 @@ export const ScheduleMeetingDrawer: React.FC<ScheduleMeetingDrawerProps> = ({
   const [description, setDescription] = useState("");
   const [date, setDate] = useState(() => {
     const today = new Date();
-    return today.toISOString().split("T")[0];
+    const yyyy = today.getFullYear();
+    const mm = String(today.getMonth() + 1).padStart(2, "0");
+    const dd = String(today.getDate()).padStart(2, "0");
+    return `${yyyy}-${mm}-${dd}`;
   });
   const [startTime, setStartTime] = useState("10:00");
   const [endTime, setEndTime] = useState("11:00");
@@ -182,9 +230,17 @@ export const ScheduleMeetingDrawer: React.FC<ScheduleMeetingDrawerProps> = ({
     e.preventDefault();
     if (!title.trim()) return;
 
-    // Construct startAt and endAt UTC ISO strings
-    const startDateTime = new Date(`${date}T${startTime}:00`);
-    const endDateTime = new Date(`${date}T${endTime}:00`);
+    const startIso = zonedDateTimeToIso(date, startTime, timezone);
+    const endIso = zonedDateTimeToIso(date, endTime, timezone);
+
+    if (new Date(endIso).getTime() <= new Date(startIso).getTime()) {
+      toast({
+        title: "Invalid time range",
+        description: "End time must be after start time.",
+        variant: "destructive",
+      });
+      return;
+    }
 
     const validTopics = topics
       .filter((t) => t.title.trim().length > 0)
@@ -206,8 +262,8 @@ export const ScheduleMeetingDrawer: React.FC<ScheduleMeetingDrawerProps> = ({
             : audience === "MULTIPLE_TEAMS"
             ? teamIds
             : [],
-        startAt: startDateTime.toISOString(),
-        endAt: endDateTime.toISOString(),
+        startAt: startIso,
+        endAt: endIso,
         timezone,
         meetingLink: meetingLink.trim(),
         meetingProvider: provider,

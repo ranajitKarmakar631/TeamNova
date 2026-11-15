@@ -75,11 +75,15 @@ export function NavMain() {
       url: `/workspace/${workspaceId}/members`,
       icon: UserRound,
     },
-    {
-      title: "Chat",
-      url: `/workspace/${workspaceId}/chat`,
-      icon: MessageSquare,
-    },
+    ...(import.meta.env.VITE_ENABLE_CHAT === "true"
+      ? [
+          {
+            title: "Chat",
+            url: `/workspace/${workspaceId}/chat`,
+            icon: MessageSquare,
+          },
+        ]
+      : []),
     ...(canInviteMember
       ? [
           {

@@ -22,14 +22,17 @@ const isAuthenticated = asyncHandler(
       throw new UnauthorizedException("Unauthorized. Please log in.");
     }
 
-    // Check if token was revoked via logout
+    // Check if token was revoked via logout (rethrow UnauthorizedException!)
     try {
       const isBlacklisted = await redis.get(REDIS_KEYS.TOKEN_BLACKLIST(token));
       if (isBlacklisted) {
         throw new UnauthorizedException("Session revoked. Please log in again.");
       }
-    } catch {
-      // Gracefully continue if Redis check encounters an issue
+    } catch (err) {
+      if (err instanceof UnauthorizedException) {
+        throw err;
+      }
+      // Gracefully continue only if Redis itself is unavailable
     }
 
     const decoded = verifyAccessToken(token);
@@ -39,13 +42,21 @@ const isAuthenticated = asyncHandler(
     let user: any = await getJsonCache<any>(sessionKey);
 
     if (user) {
+      if (user.password) {
+        delete user.password;
+      }
+      if (user.isActive === false) {
+        throw new UnauthorizedException("Account is deactivated.");
+      }
       user._id = new mongoose.Types.ObjectId(user._id);
       if (user.currentWorkspace) {
         user.currentWorkspace = new mongoose.Types.ObjectId(user.currentWorkspace);
       }
     } else {
-      const dbUser = await UserModel.findById(decoded.userId).lean();
-      if (!dbUser) {
+      const dbUser = await UserModel.findById(decoded.userId)
+        .select("-password")
+        .lean();
+      if (!dbUser || dbUser.isActive === false) {
         throw new UnauthorizedException("User not found or session invalid.");
       }
 

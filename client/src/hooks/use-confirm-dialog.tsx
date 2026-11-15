@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { parseAsBoolean, useQueryState } from "nuqs";
 import { useState } from "react";
 

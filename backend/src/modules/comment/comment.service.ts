@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import CommentModel, { CommentDocument } from "./comment.model";
 import TaskModel from "../task/task.model";
 import UserModel from "../user/user.model";
+import MemberModel from "../member/member.model";
 import { getMemberRoleInWorkspace } from "../member/member.service";
 import {
   BadRequestException,
@@ -127,17 +128,25 @@ export const createCommentService = async (
     }
   }
 
-  // 4. Validate and format mentions (from explicit array + Lexical JSON AST)
+  // 4. Validate and format mentions (verified against workspace membership)
   const allMentionIdStrings = new Set<string>([
     ...(Array.isArray(data.mentions) ? data.mentions : []),
     ...extractMentionsFromLexicalContent(data.content),
   ]);
 
-  const validMentionIds: mongoose.Types.ObjectId[] = [];
-  for (const mentionId of allMentionIdStrings) {
-    if (mongoose.isValidObjectId(mentionId)) {
-      validMentionIds.push(new mongoose.Types.ObjectId(mentionId));
-    }
+  const candidateObjectIds = Array.from(allMentionIdStrings)
+    .filter((id) => mongoose.isValidObjectId(id))
+    .map((id) => new mongoose.Types.ObjectId(id));
+
+  let validMentionIds: mongoose.Types.ObjectId[] = [];
+  if (candidateObjectIds.length > 0) {
+    const validMembers = await MemberModel.find({
+      workspaceId,
+      userId: { $in: candidateObjectIds },
+    }).select("userId");
+    validMentionIds = validMembers.map(
+      (m) => new mongoose.Types.ObjectId(m.userId.toString())
+    );
   }
 
   // 5. Create comment
@@ -293,12 +302,20 @@ export const getTaskCommentsService = async (
   }
 
   // Cursor pagination support
-  if (query.cursor) {
-    const cursorComment = await CommentModel.findById(query.cursor).select("createdAt");
+  if (query.cursor && mongoose.isValidObjectId(query.cursor)) {
+    const cursorComment = await CommentModel.findOne({
+      _id: query.cursor,
+      workspace: workspaceId,
+    }).select("createdAt _id");
     if (cursorComment) {
-      filter.createdAt = sortOrder === 1
-        ? { $gt: cursorComment.createdAt }
-        : { $lt: cursorComment.createdAt };
+      const op = sortOrder === 1 ? "$gt" : "$lt";
+      filter.$or = [
+        { createdAt: { [op]: cursorComment.createdAt } },
+        {
+          createdAt: cursorComment.createdAt,
+          _id: { [op]: cursorComment._id },
+        },
+      ];
     }
   }
 
@@ -306,7 +323,7 @@ export const getTaskCommentsService = async (
 
   const [comments, totalCount] = await Promise.all([
     CommentModel.find(filter)
-      .sort({ createdAt: sortOrder })
+      .sort({ createdAt: sortOrder, _id: sortOrder })
       .skip(skip)
       .limit(pageSize)
       .populate("author", "_id name profilePicture email")
@@ -522,48 +539,86 @@ export const toggleCommentReactionService = async (
 ) => {
   await getMemberRoleInWorkspace(userId, workspaceId);
 
-  const comment = await CommentModel.findOne({
+  const existingCheck = await CommentModel.findOne({
     _id: commentId,
     workspace: workspaceId,
-  });
+  }).select("isDeleted");
 
-  if (!comment) {
+  if (!existingCheck) {
     throw new NotFoundException("Comment not found");
   }
 
-  if (comment.isDeleted) {
+  if (existingCheck.isDeleted) {
     throw new BadRequestException("Cannot react to a deleted comment");
   }
 
   const userObjId = new mongoose.Types.ObjectId(userId);
-  const reactionIndex = comment.reactions.findIndex((r) => r.emoji === emoji);
 
-  if (reactionIndex > -1) {
-    const existingReaction = comment.reactions[reactionIndex];
-    const userIndex = existingReaction.users.findIndex(
-      (u) => u.toString() === userId.toString()
-    );
+  // Atomically toggle off if user already reacted with this emoji
+  let updated = await CommentModel.findOneAndUpdate(
+    {
+      _id: commentId,
+      workspace: workspaceId,
+      isDeleted: false,
+      reactions: { $elemMatch: { emoji, users: userObjId } },
+    },
+    { $pull: { "reactions.$.users": userObjId } },
+    { new: true }
+  );
 
-    if (userIndex > -1) {
-      // User already reacted -> remove user
-      existingReaction.users.splice(userIndex, 1);
-      if (existingReaction.users.length === 0) {
-        comment.reactions.splice(reactionIndex, 1);
-      }
-    } else {
-      // User hasn't reacted with this emoji yet -> add user
-      existingReaction.users.push(userObjId);
+  if (updated) {
+    if (updated.reactions.some((r) => r.emoji === emoji && r.users.length === 0)) {
+      updated =
+        (await CommentModel.findOneAndUpdate(
+          { _id: commentId, workspace: workspaceId },
+          { $pull: { reactions: { users: { $size: 0 } } } },
+          { new: true }
+        )) || updated;
     }
   } else {
-    // Add new emoji entry
-    comment.reactions.push({
-      emoji,
-      users: [userObjId],
-    });
+    updated = await CommentModel.findOneAndUpdate(
+      {
+        _id: commentId,
+        workspace: workspaceId,
+        isDeleted: false,
+        "reactions.emoji": emoji,
+      },
+      { $addToSet: { "reactions.$.users": userObjId } },
+      { new: true }
+    );
+
+    if (!updated) {
+      updated = await CommentModel.findOneAndUpdate(
+        {
+          _id: commentId,
+          workspace: workspaceId,
+          isDeleted: false,
+          "reactions.emoji": { $ne: emoji },
+        },
+        { $push: { reactions: { emoji, users: [userObjId] } } },
+        { new: true }
+      );
+
+      if (!updated) {
+        updated = await CommentModel.findOneAndUpdate(
+          {
+            _id: commentId,
+            workspace: workspaceId,
+            isDeleted: false,
+            "reactions.emoji": emoji,
+          },
+          { $addToSet: { "reactions.$.users": userObjId } },
+          { new: true }
+        );
+      }
+    }
   }
 
-  await comment.save();
-  await comment.populate("reactions.users", "_id name profilePicture");
+  if (!updated) {
+    throw new NotFoundException("Comment not found");
+  }
 
-  return { reactions: comment.reactions };
+  await updated.populate("reactions.users", "_id name profilePicture");
+
+  return { reactions: updated.reactions };
 };

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Bell,
   CheckCheck,
@@ -34,10 +34,20 @@ export const NotificationBell: React.FC = () => {
   const [tab, setTab] = useState<"all" | "unread">("all");
   const workspaceId = useWorkspaceId();
 
-  const { isConnected, unreadCount: liveUnreadCount } = useSocketContext();
+  const { socket, isConnected, unreadByWorkspace } = useSocketContext();
+
+  useEffect(() => {
+    if (socket && isConnected && workspaceId) {
+      socket.emit("notification:get_unread", { workspaceId });
+    }
+  }, [socket, isConnected, workspaceId]);
 
   const { data: countData } = useGetUnreadNotificationCountQuery(workspaceId);
-  const unreadCount = liveUnreadCount || countData?.unreadCount || 0;
+  const wsLiveCount =
+    workspaceId && unreadByWorkspace[workspaceId] !== undefined
+      ? unreadByWorkspace[workspaceId]
+      : undefined;
+  const unreadCount = countData?.unreadCount ?? wsLiveCount ?? 0;
 
   const { data, isLoading } = useGetNotificationsQuery({
     workspaceId: workspaceId || undefined,

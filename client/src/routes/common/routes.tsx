@@ -1,19 +1,21 @@
-import GoogleOAuthFailure from "@/page/auth/GoogleOAuthFailure";
-import SignIn from "@/page/auth/Sign-in";
-import SignUp from "@/page/auth/Sign-up";
-import WorkspaceDashboard from "@/page/workspace/Dashboard";
-import Members from "@/page/workspace/Members";
-import ProjectDetails from "@/page/workspace/ProjectDetails";
-import Settings from "@/page/workspace/Settings";
-import Tasks from "@/page/workspace/Tasks";
 import { AUTH_ROUTES, BASE_ROUTE, PROTECTED_ROUTES } from "./routePaths";
-import InviteUser from "@/page/invite/InviteUser";
-import Projects from "@/page/workspace/Projects";
-import Teams from "@/page/workspace/Teams";
-import TeamDetails from "@/page/workspace/TeamDetails";
-import SendInvite from "@/page/workspace/SendInvite";
-import ChatPage from "@/chat/Page";
-import MeetingsPage from "@/page/workspace/Meetings";
+import {
+  ChatPage,
+  GoogleOAuthFailure,
+  InviteUser,
+  MeetingsPage,
+  Members,
+  ProjectDetails,
+  Projects,
+  SendInvite,
+  Settings,
+  SignIn,
+  SignUp,
+  Tasks,
+  TeamDetails,
+  Teams,
+  WorkspaceDashboard,
+} from "./lazy-pages";
 
 export const authenticationRoutePaths = [
   { path: AUTH_ROUTES.SIGN_IN, element: <SignIn /> },
@@ -26,15 +28,16 @@ export const protectedRoutePaths = [
   { path: PROTECTED_ROUTES.TASKS, element: <Tasks /> },
   { path: PROTECTED_ROUTES.MEMBERS, element: <Members /> },
   { path: PROTECTED_ROUTES.SETTINGS, element: <Settings /> },
-  { path: PROTECTED_ROUTES.PROJECT_DETAILS, element: <ProjectDetails /> },  
-  {path: PROTECTED_ROUTES.PROJECTS, element: <Projects />},
-  {path: PROTECTED_ROUTES.TEAMS, element: <Teams />},
-  {path: PROTECTED_ROUTES.TEAM_DETAILS, element: <TeamDetails />},
-  {path: PROTECTED_ROUTES.MEETINGS, element: <MeetingsPage />},
-  {path: PROTECTED_ROUTES.INVITE, element: <SendInvite />},
-  {path: PROTECTED_ROUTES.CHAT, element: <ChatPage />}
+  { path: PROTECTED_ROUTES.PROJECT_DETAILS, element: <ProjectDetails /> },
+  { path: PROTECTED_ROUTES.PROJECTS, element: <Projects /> },
+  { path: PROTECTED_ROUTES.TEAMS, element: <Teams /> },
+  { path: PROTECTED_ROUTES.TEAM_DETAILS, element: <TeamDetails /> },
+  { path: PROTECTED_ROUTES.MEETINGS, element: <MeetingsPage /> },
+  { path: PROTECTED_ROUTES.INVITE, element: <SendInvite /> },
+  ...(import.meta.env.VITE_ENABLE_CHAT === "true"
+    ? [{ path: PROTECTED_ROUTES.CHAT, element: <ChatPage /> }]
+    : []),
 ];
-
 
 export const baseRoutePaths = [
   { path: BASE_ROUTE.INVITE_URL, element: <InviteUser /> },

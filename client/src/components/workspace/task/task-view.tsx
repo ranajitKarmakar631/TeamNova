@@ -13,8 +13,8 @@ import { TaskBoardFilterToolbar } from "./board/task-board-filter-toolbar";
 import { TaskBoard } from "./board/task-board";
 import { DataTable } from "./table/table";
 import { getColumns } from "./table/columns";
-import { Calendar as CalendarIcon } from "lucide-react";
 import TaskDetailSheet from "./task-detail-sheet";
+import TaskCalendarView from "./task-calendar-view";
 
 interface TaskViewProps {
   projectId?: string;
@@ -160,13 +160,11 @@ export const TaskView: React.FC<TaskViewProps> = ({ projectId: propProjectId }) 
       )}
 
       {viewMode === "calendar" && (
-        <div className="border border-dashed border-border/80 rounded-2xl p-12 text-center space-y-3 bg-muted/20">
-          <CalendarIcon className="w-10 h-10 mx-auto text-muted-foreground/60" />
-          <h3 className="font-semibold text-foreground text-base">Calendar View</h3>
-          <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-            View scheduled tasks by their due dates. Switch back to Board or List to manage cards.
-          </p>
-        </div>
+        <TaskCalendarView
+          tasks={tasks}
+          isLoading={isLoading}
+          onTaskClick={(task) => setSelectedTask(task)}
+        />
       )}
 
       {/* Slide-over Task Detail Sheet */}

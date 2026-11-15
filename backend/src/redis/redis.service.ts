@@ -5,10 +5,16 @@ class RedisService {
 
   public static getInstance(): Redis {
     if (!RedisService.instance) {
+      const useTls = process.env.REDIS_TLS === "true";
       RedisService.instance = new Redis({
         host: process.env.REDIS_HOST ?? "127.0.0.1",
         port: Number(process.env.REDIS_PORT ?? 6379),
         password: process.env.REDIS_PASSWORD || undefined,
+        connectTimeout: Number(process.env.REDIS_CONNECT_TIMEOUT_MS ?? 5000),
+        maxRetriesPerRequest: 3,
+        enableReadyCheck: true,
+        retryStrategy: (times: number) => Math.min(times * 200, 3000),
+        ...(useTls ? { tls: {} } : {}),
       });
 
       RedisService.instance.on("error", (err: Error) => {
@@ -79,9 +85,23 @@ export async function deleteCache(
  */
 export async function deleteCachePattern(pattern: string): Promise<void> {
   try {
-    const keys = await redis.keys(pattern);
-    if (keys.length > 0) {
-      await redis.del(...keys);
+    const stream = redis.scanStream({ match: pattern, count: 100 });
+    const pipeline = redis.pipeline();
+    let pending = 0;
+
+    await new Promise<void>((resolve, reject) => {
+      stream.on("data", (keys: string[]) => {
+        if (keys.length > 0) {
+          pipeline.del(...keys);
+          pending += keys.length;
+        }
+      });
+      stream.on("end", () => resolve());
+      stream.on("error", (err: Error) => reject(err));
+    });
+
+    if (pending > 0) {
+      await pipeline.exec();
     }
   } catch (err) {
     console.warn(`[Redis] Error deleting pattern "${pattern}":`, err);

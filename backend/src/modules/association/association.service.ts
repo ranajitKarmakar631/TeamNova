@@ -580,7 +580,7 @@ export const removeMemberFromScopeService = async (
               assignedTo: member.userId,
             },
             {
-              $set: { assignedTo: null },
+              $pull: { assignedTo: member.userId },
             }
           );
         }

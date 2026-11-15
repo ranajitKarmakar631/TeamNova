@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import jwt, { SignOptions } from "jsonwebtoken";
 import { Response } from "express";
 import { config } from "../../config/app.config";
@@ -15,20 +16,28 @@ export const signAccessToken = (
   payload: AccessTokenPayload,
   options?: SignOptions
 ): string => {
-  return jwt.sign(payload, config.JWT_ACCESS_SECRET, {
-    expiresIn: config.JWT_ACCESS_EXPIRES_IN as any,
-    ...options,
-  });
+  return jwt.sign(
+    { ...payload, jti: crypto.randomUUID() },
+    config.JWT_ACCESS_SECRET,
+    {
+      expiresIn: config.JWT_ACCESS_EXPIRES_IN as any,
+      ...options,
+    }
+  );
 };
 
 export const signRefreshToken = (
   payload: RefreshTokenPayload,
   options?: SignOptions
 ): string => {
-  return jwt.sign(payload, config.JWT_REFRESH_SECRET, {
-    expiresIn: config.JWT_REFRESH_EXPIRES_IN as any,
-    ...options,
-  });
+  return jwt.sign(
+    { ...payload, jti: crypto.randomUUID() },
+    config.JWT_REFRESH_SECRET,
+    {
+      expiresIn: config.JWT_REFRESH_EXPIRES_IN as any,
+      ...options,
+    }
+  );
 };
 
 export const verifyAccessToken = (token: string): AccessTokenPayload => {

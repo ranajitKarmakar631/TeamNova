@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { TeamController } from "./teams.conrolller";
+import { TeamController } from "./teams.controller";
 
 const teamRoute = Router();
 const teamController = new TeamController();

@@ -1,12 +1,19 @@
-import { baseURL } from "@/lib/base-url";
 import { Button } from "../ui/button";
+import { baseURL } from "@/lib/base-url";
+
+export const isGoogleOAuthEnabled =
+  import.meta.env.VITE_ENABLE_GOOGLE_OAUTH === "true";
 
 const GoogleOauthButton = (props: { label: string }) => {
-  const { label } = props;
+  if (!isGoogleOAuthEnabled) {
+    return null;
+  }
 
+  const { label } = props;
   const handleClick = () => {
     window.location.href = `${baseURL}/auth/google`;
   };
+
   return (
     <Button
       onClick={handleClick}

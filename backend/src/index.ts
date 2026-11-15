@@ -1,16 +1,22 @@
-
 import "dotenv/config";
 import { createServer } from "http";
-import express, { NextFunction, Request, Response } from "express";
+import express, { Request, Response } from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
+import mongoose from "mongoose";
 
 import { config } from "./config/app.config";
-import connectDatabase from "./config/database.config";
+import connectDatabase, { disconnectDatabase } from "./config/database.config";
 import { errorHandler } from "./common/middlewares/errorHandler.middleware";
 import { HTTPSTATUS } from "./config/http.config";
 import { asyncHandler } from "./common/middlewares/asyncHandler.middleware";
 import isAuthenticated from "./common/middlewares/isAuthenticated.middleware";
+import {
+  createRateLimiter,
+  requestCorrelationMiddleware,
+  securityHeadersMiddleware,
+} from "./common/middlewares/security.middleware";
+import { logger } from "./common/utils/logger";
 
 import { authRoutes } from "./modules/auth";
 import { userRoutes } from "./modules/user";
@@ -35,22 +41,31 @@ import {
   closeMeetingReminderQueue,
 } from "./modules/meeting";
 
-import { sendEmail } from "./config/sendMail";
 import { redis } from "./redis/redis.service";
-import { initSocket } from "./modules/chats/socket/socket.instance";
+import { closeSocket, initSocket } from "./modules/chats/socket/socket.instance";
 
-const app = express();
+export const app = express();
 const server = createServer(app);
 
 const BASE_PATH = config.BASE_PATH;
 
+if (config.NODE_ENV === "production") {
+  app.set("trust proxy", 1);
+}
+
 // --------------------------------------------------
-// Express middleware
+// Express global middlewares & security hardening
 // --------------------------------------------------
 
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(securityHeadersMiddleware);
+app.use(requestCorrelationMiddleware);
+app.use(express.json({ limit: "256kb" }));
+app.use(express.urlencoded({ extended: true, limit: "256kb" }));
 app.use(cookieParser());
+
+const allowedOrigins = config.FRONTEND_ORIGIN.split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
 
 app.use(
   cors({
@@ -59,52 +74,98 @@ app.use(
   }),
 );
 
+const apiRateLimiter = createRateLimiter({
+  keyPrefix: "api",
+  windowSeconds: 60,
+  maxRequests: Number(
+    process.env.API_RATE_LIMIT_MAX ??
+    (config.NODE_ENV === "production" ? 300 : 1200)
+  ),
+});
+
 // --------------------------------------------------
-// Health check
+// Health & readiness probes
 // --------------------------------------------------
 
 app.get(
   "/",
-  asyncHandler(
-    async (req: Request, res: Response, next: NextFunction) => {
-      return res.status(HTTPSTATUS.OK).json({
-        message: "Server is healthy and running",
+  asyncHandler(async (_req: Request, res: Response) => {
+    return res.status(HTTPSTATUS.OK).json({
+      message: "Server is healthy and running",
+    });
+  })
+);
+
+app.get("/health/live", (_req: Request, res: Response) => {
+  res.status(HTTPSTATUS.OK).json({
+    status: "ok",
+    uptime: Math.floor(process.uptime()),
+  });
+});
+
+app.get(
+  "/health/ready",
+  asyncHandler(async (_req: Request, res: Response) => {
+    const mongoReady = mongoose.connection.readyState === 1;
+    let redisReady = false;
+    try {
+      redisReady = (await redis.ping()) === "PONG";
+    } catch {
+      redisReady = false;
+    }
+
+    if (!mongoReady || !redisReady) {
+      return res.status(HTTPSTATUS.SERVICE_UNAVAILABLE).json({
+        status: "degraded",
+        dependencies: { mongoReady, redisReady },
       });
-    },
-  ),
+    }
+
+    return res.status(HTTPSTATUS.OK).json({
+      status: "ready",
+      dependencies: { mongoReady, redisReady },
+    });
+  })
 );
 
 // --------------------------------------------------
-// API routes
+// API routes (supports both /api and /api/v1 prefixes)
 // --------------------------------------------------
 
-app.use(`${BASE_PATH}/auth`, authRoutes);
+function mountApiRoutes(prefix: string): void {
+  app.use(`${prefix}/auth`, authRoutes);
 
-// Primary plural mounts
-app.use(`${BASE_PATH}/users`, isAuthenticated, userRoutes);
-app.use(`${BASE_PATH}/workspaces`, isAuthenticated, workspaceRoutes);
-app.use(`${BASE_PATH}/members`, isAuthenticated, memberRoutes);
-app.use(`${BASE_PATH}/projects`, isAuthenticated, projectRoutes);
-app.use(`${BASE_PATH}/tasks`, isAuthenticated, taskRoutes);
-app.use(`${BASE_PATH}/comments`, isAuthenticated, commentRoutes);
-app.use(`${BASE_PATH}/invites`, inviteRoutes);
-app.use(`${BASE_PATH}/associations`, isAuthenticated, associationRoutes);
-app.use(`${BASE_PATH}/teams`, isAuthenticated, teamRoute);
-app.use(`${BASE_PATH}/notifications`, isAuthenticated, notificationRoutes);
-app.use(`${BASE_PATH}/meetings`, isAuthenticated, meetingRoutes);
+  // Primary plural mounts
+  app.use(`${prefix}/users`, apiRateLimiter, isAuthenticated, userRoutes);
+  app.use(`${prefix}/workspaces`, apiRateLimiter, isAuthenticated, workspaceRoutes);
+  app.use(`${prefix}/members`, apiRateLimiter, isAuthenticated, memberRoutes);
+  app.use(`${prefix}/projects`, apiRateLimiter, isAuthenticated, projectRoutes);
+  app.use(`${prefix}/tasks`, apiRateLimiter, isAuthenticated, taskRoutes);
+  app.use(`${prefix}/comments`, apiRateLimiter, isAuthenticated, commentRoutes);
+  app.use(`${prefix}/invites`, apiRateLimiter, inviteRoutes);
+  app.use(`${prefix}/associations`, apiRateLimiter, isAuthenticated, associationRoutes);
+  app.use(`${prefix}/teams`, apiRateLimiter, isAuthenticated, teamRoute);
+  app.use(`${prefix}/notifications`, apiRateLimiter, isAuthenticated, notificationRoutes);
+  app.use(`${prefix}/meetings`, apiRateLimiter, isAuthenticated, meetingRoutes);
 
-// Backward-compatible singular mounts
-app.use(`${BASE_PATH}/user`, isAuthenticated, userRoutes);
-app.use(`${BASE_PATH}/workspace`, isAuthenticated, workspaceRoutes);
-app.use(`${BASE_PATH}/member`, isAuthenticated, memberRoutes);
-app.use(`${BASE_PATH}/project`, isAuthenticated, projectRoutes);
-app.use(`${BASE_PATH}/task`, isAuthenticated, taskRoutes);
-app.use(`${BASE_PATH}/comment`, isAuthenticated, commentRoutes);
-app.use(`${BASE_PATH}/invite`, inviteRoutes);
-app.use(`${BASE_PATH}/association`, isAuthenticated, associationRoutes);
-app.use(`${BASE_PATH}/team`, isAuthenticated, teamRoute);
-app.use(`${BASE_PATH}/notification`, isAuthenticated, notificationRoutes);
-app.use(`${BASE_PATH}/meeting`, isAuthenticated, meetingRoutes);
+  // Backward-compatible singular mounts
+  app.use(`${prefix}/user`, apiRateLimiter, isAuthenticated, userRoutes);
+  app.use(`${prefix}/workspace`, apiRateLimiter, isAuthenticated, workspaceRoutes);
+  app.use(`${prefix}/member`, apiRateLimiter, isAuthenticated, memberRoutes);
+  app.use(`${prefix}/project`, apiRateLimiter, isAuthenticated, projectRoutes);
+  app.use(`${prefix}/task`, apiRateLimiter, isAuthenticated, taskRoutes);
+  app.use(`${prefix}/comment`, apiRateLimiter, isAuthenticated, commentRoutes);
+  app.use(`${prefix}/invite`, apiRateLimiter, inviteRoutes);
+  app.use(`${prefix}/association`, apiRateLimiter, isAuthenticated, associationRoutes);
+  app.use(`${prefix}/team`, apiRateLimiter, isAuthenticated, teamRoute);
+  app.use(`${prefix}/notification`, apiRateLimiter, isAuthenticated, notificationRoutes);
+  app.use(`${prefix}/meeting`, apiRateLimiter, isAuthenticated, meetingRoutes);
+}
+
+mountApiRoutes(BASE_PATH);
+if (BASE_PATH !== "/api/v1") {
+  mountApiRoutes("/api/v1");
+}
 
 // --------------------------------------------------
 // Global error handler
@@ -118,62 +179,61 @@ app.use(errorHandler);
 
 const startServer = async (): Promise<void> => {
   try {
-    // 1. Connect MongoDB
     await connectDatabase();
-    console.log("MongoDB connected successfully");
 
-    // 2. Verify Redis connection
     const redisStatus = await redis.ping();
-
     if (redisStatus !== "PONG") {
       throw new Error("Redis health check failed");
     }
+    logger.info("redis_connected");
 
-    console.log("Redis connected successfully");
-
-    // 3. Initialize Socket.IO
     initSocket(server);
 
-    // 4. Initialize Notification Queue Worker
-    initNotificationWorker();
+    if (process.env.RUN_IN_PROCESS_WORKERS !== "false") {
+      initNotificationWorker();
+      initMeetingWorker();
+    }
 
-    // 5. Initialize Meeting Reminder Queue Worker
-    initMeetingWorker();
-
-    // 6. Start HTTP and Socket.IO on the same port
     server.listen(config.PORT, () => {
-      console.log(
-        `Server listening on port ${config.PORT} in ${config.NODE_ENV}`,
-      );
-
+      logger.info("server_listening", {
+        port: config.PORT,
+        nodeEnv: config.NODE_ENV,
+      });
     });
   } catch (error) {
-    console.error("Server startup failed:", error);
-
-    await closeMeetingWorker().catch(() => undefined);
-    await closeMeetingReminderQueue().catch(() => undefined);
-    await closeNotificationWorker().catch(() => undefined);
-    await closeNotificationQueue().catch(() => undefined);
-    await redis.quit().catch(() => undefined);
-
+    logger.error("server_startup_failed", { error });
     process.exit(1);
   }
 };
 
 const gracefulShutdown = async (signal: string): Promise<void> => {
-  console.log(`Received ${signal}. Shutting down gracefully...`);
+  logger.info("graceful_shutdown_started", { signal });
+
+  const forceExitTimer = setTimeout(() => {
+    logger.error("graceful_shutdown_timeout");
+    process.exit(1);
+  }, 10000);
+  forceExitTimer.unref();
+
   try {
-    await closeMeetingWorker();
-    await closeMeetingReminderQueue();
-    await closeNotificationWorker();
-    await closeNotificationQueue();
+    await closeSocket().catch(() => undefined);
+
+    if (server.listening) {
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
+    }
+
+    await Promise.allSettled([closeMeetingWorker(), closeNotificationWorker()]);
+    await Promise.allSettled([
+      closeMeetingReminderQueue(),
+      closeNotificationQueue(),
+    ]);
     await redis.quit().catch(() => undefined);
-    server.close(() => {
-      console.log("HTTP server closed.");
-      process.exit(0);
-    });
+    await disconnectDatabase();
+    process.exit(0);
   } catch (error) {
-    console.error("Error during graceful shutdown:", error);
+    logger.error("graceful_shutdown_failed", { error });
     process.exit(1);
   }
 };
@@ -181,4 +241,6 @@ const gracefulShutdown = async (signal: string): Promise<void> => {
 process.on("SIGINT", () => void gracefulShutdown("SIGINT"));
 process.on("SIGTERM", () => void gracefulShutdown("SIGTERM"));
 
-void startServer();
+if (require.main === module) {
+  void startServer();
+}

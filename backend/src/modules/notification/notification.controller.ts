@@ -3,6 +3,13 @@ import { asyncHandler } from "../../common/middlewares/asyncHandler.middleware";
 import { HTTPSTATUS } from "../../config/http.config";
 import { notificationService } from "./notification.service";
 import {
+  BadRequestException,
+  UnauthorizedException,
+} from "../../common/utils/appError";
+import { WorkspaceRoles } from "../../common/enums/association.enum";
+import { getMemberRoleInWorkspace } from "../member/member.service";
+import MemberModel from "../member/member.model";
+import {
   createBulkNotificationSchema,
   createNotificationSchema,
   getNotificationsQuerySchema,
@@ -112,7 +119,33 @@ export const clearAllNotificationsController = asyncHandler(
 export const sendNotificationController = asyncHandler(
   async (req: Request, res: Response) => {
     const senderId = req.user?._id?.toString();
+    if (!senderId) {
+      throw new UnauthorizedException("Unauthorized");
+    }
     const body = createNotificationSchema.parse(req.body);
+
+    if (!body.workspaceId) {
+      throw new BadRequestException(
+        "workspaceId is required when sending notifications"
+      );
+    }
+
+    const { role } = await getMemberRoleInWorkspace(senderId, body.workspaceId);
+    if (role !== WorkspaceRoles.OWNER && role !== WorkspaceRoles.ADMIN) {
+      throw new UnauthorizedException(
+        "Only workspace owners or admins can send manual notifications"
+      );
+    }
+
+    const recipientInWorkspace = await MemberModel.exists({
+      workspaceId: body.workspaceId,
+      userId: body.recipient,
+    });
+    if (!recipientInWorkspace) {
+      throw new BadRequestException(
+        "Recipient must be a member of the specified workspace"
+      );
+    }
 
     const result = await notificationService.queueNotification({
       ...body,
@@ -129,10 +162,38 @@ export const sendNotificationController = asyncHandler(
 export const sendBulkNotificationController = asyncHandler(
   async (req: Request, res: Response) => {
     const senderId = req.user?._id?.toString();
+    if (!senderId) {
+      throw new UnauthorizedException("Unauthorized");
+    }
     const body = createBulkNotificationSchema.parse(req.body);
+
+    if (!body.workspaceId) {
+      throw new BadRequestException(
+        "workspaceId is required when sending bulk notifications"
+      );
+    }
+
+    const { role } = await getMemberRoleInWorkspace(senderId, body.workspaceId);
+    if (role !== WorkspaceRoles.OWNER && role !== WorkspaceRoles.ADMIN) {
+      throw new UnauthorizedException(
+        "Only workspace owners or admins can send manual notifications"
+      );
+    }
+
+    const uniqueRecipients = Array.from(new Set(body.recipients));
+    const memberCount = await MemberModel.countDocuments({
+      workspaceId: body.workspaceId,
+      userId: { $in: uniqueRecipients },
+    });
+    if (memberCount < uniqueRecipients.length) {
+      throw new BadRequestException(
+        "All recipients must be members of the specified workspace"
+      );
+    }
 
     const result = await notificationService.queueBulkNotifications({
       ...body,
+      recipients: uniqueRecipients,
       sender: senderId,
     });
 
