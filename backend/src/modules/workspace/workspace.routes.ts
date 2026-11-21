@@ -10,6 +10,7 @@ import {
   getWorkspaceMembersController,
   updateWorkspaceByIdController,
 } from "./workspace.controller";
+import { getMemberDetailsController } from "../member/member.controller";
 
 const workspaceRoutes = Router();
 
@@ -20,6 +21,8 @@ workspaceRoutes.get("/", getAllWorkspacesUserIsMemberController);
 workspaceRoutes.get("/all", getAllWorkspacesUserIsMemberController);
 
 // Workspace sub-resources
+workspaceRoutes.get("/:workspaceId/members/:memberId/details", getMemberDetailsController);
+workspaceRoutes.get("/members/:workspaceId/:memberId/details", getMemberDetailsController);
 workspaceRoutes.get("/:workspaceId/members", getWorkspaceMembersController);
 workspaceRoutes.get("/members/:workspaceId", getWorkspaceMembersController);
 workspaceRoutes.patch("/:workspaceId/members/role", changeWorkspaceMemberRoleController);

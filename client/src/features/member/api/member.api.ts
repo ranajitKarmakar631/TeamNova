@@ -2,6 +2,7 @@ import API from "@/lib/axios-client";
 import {
   AllMembersInWorkspaceResponseType,
   ChangeWorkspaceMemberRoleType,
+  MemberDetailsResponseType,
 } from "../types/member.types";
 
 export const getMembersInWorkspaceApi = async (
@@ -31,6 +32,19 @@ export const deleteWorkspaceMemberApi = async ({
 }): Promise<{ message: string }> => {
   const response = await API.delete(
     `/workspace/${workspaceId}/members/${memberId}`
+  );
+  return response.data;
+};
+
+export const getMemberDetailsApi = async ({
+  workspaceId,
+  memberId,
+}: {
+  workspaceId: string;
+  memberId: string;
+}): Promise<MemberDetailsResponseType> => {
+  const response = await API.get(
+    `/member/workspace/${workspaceId}/member/${memberId}/details`
   );
   return response.data;
 };

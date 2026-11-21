@@ -4,6 +4,7 @@ import {
   AlertCircle,
   Check,
   ChevronDown,
+  ChevronRight,
   Loader,
   RefreshCw,
   Trash2,
@@ -14,6 +15,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/resuable/confirm-dialog";
+import MemberDetailDrawer from "./member-detail-drawer";
 
 import {
   Command,
@@ -68,6 +70,7 @@ const AllMembers = () => {
   const [openPopoverId, setOpenPopoverId] = useState<string | null>(null);
   const [updatingMemberId, setUpdatingMemberId] = useState<string | null>(null);
   const [memberToDelete, setMemberToDelete] = useState<{ id: string; name: string } | null>(null);
+  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
 
   const { data, isPending, isError, error, refetch } = useWorkspaceMembersQuery(workspaceId);
   const members = data?.members || [];
@@ -250,10 +253,11 @@ const AllMembers = () => {
         return (
           <div
             key={member._id || memberUserId}
-            className="flex items-center justify-between space-x-4"
+            className="flex items-center justify-between space-x-4 p-2.5 -mx-2.5 rounded-xl hover:bg-muted/50 transition-colors cursor-pointer group"
+            onClick={() => setSelectedMemberId(member._id || memberUserId)}
           >
-            <div className="flex items-center space-x-4">
-              <Avatar className="h-8 w-8">
+            <div className="flex items-center space-x-3.5 min-w-0 flex-1">
+              <Avatar className="h-9 w-9 shrink-0 border">
                 <AvatarImage
                   src={profilePicture}
                   alt={name}
@@ -262,13 +266,20 @@ const AllMembers = () => {
                   {initials}
                 </AvatarFallback>
               </Avatar>
-              <div>
-                <p className="text-sm font-medium leading-none">{name}</p>
-                <p className="text-sm text-muted-foreground">{email}</p>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium leading-none group-hover:text-primary transition-colors truncate">
+                  {name}
+                </p>
+                <p className="text-xs text-muted-foreground truncate mt-1">
+                  {email}
+                </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div
+              className="flex items-center gap-2 shrink-0"
+              onClick={(e) => e.stopPropagation()}
+            >
               <Popover
                 open={openPopoverId === member._id}
                 onOpenChange={(open) =>
@@ -279,7 +290,7 @@ const AllMembers = () => {
                   <Button
                     variant="outline"
                     size="sm"
-                    className="ml-auto min-w-24 capitalize disabled:opacity-95 disabled:pointer-events-none"
+                    className="min-w-24 capitalize disabled:opacity-95 disabled:pointer-events-none"
                     disabled={isMemberUpdating || !canEditMember}
                   >
                     {isMemberUpdating ? (
@@ -369,10 +380,33 @@ const AllMembers = () => {
                   <span className="sr-only">Remove member</span>
                 </Button>
               )}
+
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 w-8 p-0 text-muted-foreground/60 hover:text-foreground"
+                title="View details"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSelectedMemberId(member._id || memberUserId);
+                }}
+              >
+                <ChevronRight className="h-4 w-4" />
+                <span className="sr-only">View member details</span>
+              </Button>
             </div>
           </div>
         );
       })}
+
+      <MemberDetailDrawer
+        workspaceId={workspaceId}
+        memberId={selectedMemberId}
+        open={Boolean(selectedMemberId)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedMemberId(null);
+        }}
+      />
 
       <ConfirmDialog
         isOpen={Boolean(memberToDelete)}

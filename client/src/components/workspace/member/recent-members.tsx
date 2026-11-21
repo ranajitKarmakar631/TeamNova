@@ -1,13 +1,16 @@
+import { useState } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { useWorkspaceMembersQuery as useGetWorkspaceMembers } from "@/features/member";
 import useWorkspaceId from "@/hooks/use-workspace-id";
 import { getAvatarColor, getAvatarFallbackText } from "@/lib/helper";
 import { format } from "date-fns";
-import { AlertCircle, Loader, RefreshCw, Users } from "lucide-react";
+import { AlertCircle, ChevronRight, Loader, RefreshCw, Users } from "lucide-react";
+import MemberDetailDrawer from "./member-detail-drawer";
 
 const RecentMembers = () => {
   const workspaceId = useWorkspaceId();
+  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const { data, isPending, isError, error, refetch } = useGetWorkspaceMembers(workspaceId);
 
   const members = data?.members || [];
@@ -71,11 +74,15 @@ const RecentMembers = () => {
             }
           }
 
+          const memberId =
+            (member as any)?._id || userObj?._id || null;
+
           return (
             <li
               key={member?._id || index}
               role="listitem"
-              className="flex items-center gap-4 p-3 rounded-lg border border-gray-200 hover:bg-gray-50"
+              onClick={() => setSelectedMemberId(memberId)}
+              className="flex items-center gap-4 p-3 rounded-lg border border-gray-200 hover:bg-gray-50 dark:border-border dark:hover:bg-muted/40 transition-colors cursor-pointer group"
             >
               {/* Avatar */}
               <div className="flex-shrink-0">
@@ -91,24 +98,35 @@ const RecentMembers = () => {
               </div>
 
               {/* Member Details */}
-              <div className="flex flex-col">
-                <p className="text-sm font-medium text-gray-900">
+              <div className="flex flex-col min-w-0 flex-1">
+                <p className="text-sm font-medium text-gray-900 dark:text-foreground group-hover:text-primary transition-colors truncate">
                   {name}
                 </p>
-                <p className="text-sm text-gray-500 capitalize">{String(roleName).toLowerCase()}</p>
+                <p className="text-xs text-gray-500 capitalize">{String(roleName).toLowerCase()}</p>
               </div>
 
               {/* Joined Date */}
               {joinedDateStr && (
-                <div className="ml-auto text-sm text-gray-500">
+                <div className="text-sm text-gray-500 text-right shrink-0">
                   <p className="text-xs text-muted-foreground">Joined</p>
-                  <p>{joinedDateStr}</p>
+                  <p className="text-xs">{joinedDateStr}</p>
                 </div>
               )}
+
+              <ChevronRight className="w-4 h-4 text-muted-foreground/60 group-hover:text-foreground shrink-0" />
             </li>
           );
         })}
       </ul>
+
+      <MemberDetailDrawer
+        workspaceId={workspaceId}
+        memberId={selectedMemberId}
+        open={Boolean(selectedMemberId)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedMemberId(null);
+        }}
+      />
     </div>
   );
 };
