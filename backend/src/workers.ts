@@ -12,6 +12,10 @@ import {
   closeMeetingWorker,
   initMeetingWorker,
 } from "./modules/meeting";
+import {
+  startOutboxDispatcher,
+  stopOutboxDispatcher,
+} from "./modules/outbox";
 
 /**
  * Standalone BullMQ worker process entrypoint so background jobs can scale
@@ -26,11 +30,13 @@ async function startWorkers(): Promise<void> {
 
   initNotificationWorker();
   initMeetingWorker();
+  startOutboxDispatcher();
   logger.info("workers_started");
 }
 
 async function shutdownWorkers(signal: string): Promise<void> {
   logger.info("workers_shutting_down", { signal });
+  stopOutboxDispatcher();
   try {
     await Promise.allSettled([closeMeetingWorker(), closeNotificationWorker()]);
     await Promise.allSettled([

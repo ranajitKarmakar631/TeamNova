@@ -81,17 +81,65 @@ export const useCreateComment = () => {
   return useMutation({
     mutationFn: (payload: CreateCommentPayloadType) =>
       createCommentApi(payload),
-    onSuccess: (_, variables) => {
-      // Invalidate only the specific task's comments list
-      queryClient.invalidateQueries({
-        queryKey: ["task-comments", variables.workspaceId, variables.taskId],
-      });
-      // Invalidate replies if this was a reply
-      if (variables.parentId) {
-        queryClient.invalidateQueries({
-          queryKey: ["comment-replies", variables.workspaceId, variables.parentId],
-        });
+    onSuccess: (data: any, variables) => {
+      // Direct cache update for instant UI feedback with zero network refetch
+      if (data?.comment) {
+        if (!variables.parentId) {
+          queryClient.setQueriesData(
+            { queryKey: ["task-comments", variables.workspaceId, variables.taskId] },
+            (oldData: any) => {
+              if (!oldData || !Array.isArray(oldData.comments)) return oldData;
+              if (oldData.comments.some((c: any) => c._id === data.comment._id)) return oldData;
+              return {
+                ...oldData,
+                comments: [data.comment, ...oldData.comments],
+                pagination: oldData.pagination
+                  ? {
+                      ...oldData.pagination,
+                      totalCount: (oldData.pagination.totalCount || 0) + 1,
+                    }
+                  : oldData.pagination,
+              };
+            }
+          );
+        } else {
+          // Direct cache update for thread replies
+          queryClient.setQueriesData(
+            { queryKey: ["comment-replies", variables.workspaceId, variables.parentId] },
+            (oldData: any) => {
+              if (!oldData || !Array.isArray(oldData.replies)) return oldData;
+              if (oldData.replies.some((r: any) => r._id === data.comment._id)) return oldData;
+              return {
+                ...oldData,
+                replies: [...oldData.replies, data.comment],
+                pagination: oldData.pagination
+                  ? {
+                      ...oldData.pagination,
+                      totalCount: (oldData.pagination.totalCount || 0) + 1,
+                    }
+                  : oldData.pagination,
+              };
+            }
+          );
+
+          // Increment replyCount on parent comment in task-comments cache
+          queryClient.setQueriesData(
+            { queryKey: ["task-comments", variables.workspaceId, variables.taskId] },
+            (oldData: any) => {
+              if (!oldData || !Array.isArray(oldData.comments)) return oldData;
+              return {
+                ...oldData,
+                comments: oldData.comments.map((c: any) =>
+                  c._id === variables.parentId
+                    ? { ...c, replyCount: (c.replyCount || 0) + 1 }
+                    : c
+                ),
+              };
+            }
+          );
+        }
       }
+
       // Update commentCount in "all-tasks" cache directly without invalidating/refetching the whole page
       queryClient.setQueriesData({ queryKey: ["all-tasks"] }, (oldData: any) => {
         if (!oldData || !Array.isArray(oldData.tasks)) return oldData;
@@ -193,13 +241,38 @@ export const useToggleCommentReaction = () => {
   return useMutation({
     mutationFn: (payload: ToggleCommentReactionPayloadType) =>
       toggleCommentReactionApi(payload),
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: taskKeys.allComments,
-      });
-      queryClient.invalidateQueries({
-        queryKey: taskKeys.allReplies,
-      });
+    onSuccess: (data: any, variables) => {
+      if (data?.reactions) {
+        queryClient.setQueriesData(
+          { queryKey: ["task-comments", variables.workspaceId] },
+          (oldData: any) => {
+            if (!oldData || !Array.isArray(oldData.comments)) return oldData;
+            return {
+              ...oldData,
+              comments: oldData.comments.map((c: any) =>
+                c._id === variables.commentId
+                  ? { ...c, reactions: data.reactions }
+                  : c
+              ),
+            };
+          }
+        );
+
+        queryClient.setQueriesData(
+          { queryKey: ["comment-replies", variables.workspaceId] },
+          (oldData: any) => {
+            if (!oldData || !Array.isArray(oldData.replies)) return oldData;
+            return {
+              ...oldData,
+              replies: oldData.replies.map((r: any) =>
+                r._id === variables.commentId
+                  ? { ...r, reactions: data.reactions }
+                  : r
+              ),
+            };
+          }
+        );
+      }
     },
     onError: (error: any) => {
       toast({

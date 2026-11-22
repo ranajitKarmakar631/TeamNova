@@ -10,10 +10,13 @@ import {
 import { taskIdSchema } from "../task/task.validation";
 import { workspaceIdSchema } from "../workspace/workspace.validation";
 import {
+  addCommentReactionService,
   createCommentService,
   deleteCommentService,
   getCommentRepliesService,
   getTaskCommentsService,
+  reconcileTaskCommentCounters,
+  removeCommentReactionService,
   toggleCommentReactionService,
   updateCommentService,
 } from "./comment.service";
@@ -84,6 +87,7 @@ export const getCommentRepliesController = asyncHandler(
       {
         pageNumber: query.pageNumber,
         pageSize: query.pageSize,
+        cursor: query.cursor,
       }
     );
 
@@ -108,7 +112,10 @@ export const updateCommentController = asyncHandler(
       workspaceId,
       commentId,
       userId,
-      body
+      {
+        content: body.content,
+        expectedEditVersion: body.expectedEditVersion,
+      }
     );
 
     return res.status(HTTPSTATUS.OK).json({
@@ -141,7 +148,8 @@ export const toggleReactionController = asyncHandler(
       req.params.workspaceId || req.body.workspaceId || req.query.workspaceId
     );
     const commentId = commentIdSchema.parse(req.params.commentId);
-    const body = toggleReactionSchema.parse(req.body);
+    const emoji = req.params.emoji || req.body.emoji;
+    const body = toggleReactionSchema.parse({ emoji });
 
     const { reactions } = await toggleCommentReactionService(
       workspaceId,
@@ -157,3 +165,68 @@ export const toggleReactionController = asyncHandler(
   }
 );
 
+export const addReactionController = asyncHandler(
+  async (req: Request, res: Response) => {
+    const userId = req.user?._id;
+
+    const workspaceId = workspaceIdSchema.parse(
+      req.params.workspaceId || req.body.workspaceId || req.query.workspaceId
+    );
+    const commentId = commentIdSchema.parse(req.params.commentId);
+    const emoji = decodeURIComponent(req.params.emoji || req.body.emoji);
+    const body = toggleReactionSchema.parse({ emoji });
+
+    const { reactions } = await addCommentReactionService(
+      workspaceId,
+      commentId,
+      userId,
+      body.emoji
+    );
+
+    return res.status(HTTPSTATUS.OK).json({
+      message: "Reaction added successfully",
+      reactions,
+    });
+  }
+);
+
+export const removeReactionController = asyncHandler(
+  async (req: Request, res: Response) => {
+    const userId = req.user?._id;
+
+    const workspaceId = workspaceIdSchema.parse(
+      req.params.workspaceId || req.body.workspaceId || req.query.workspaceId
+    );
+    const commentId = commentIdSchema.parse(req.params.commentId);
+    const emoji = decodeURIComponent(req.params.emoji || req.body.emoji);
+    const body = toggleReactionSchema.parse({ emoji });
+
+    const { reactions } = await removeCommentReactionService(
+      workspaceId,
+      commentId,
+      userId,
+      body.emoji
+    );
+
+    return res.status(HTTPSTATUS.OK).json({
+      message: "Reaction removed successfully",
+      reactions,
+    });
+  }
+);
+
+export const reconcileCountersController = asyncHandler(
+  async (req: Request, res: Response) => {
+    const workspaceId = workspaceIdSchema.parse(
+      req.params.workspaceId || req.query.workspaceId
+    );
+    const taskId = taskIdSchema.parse(req.params.taskId);
+
+    const result = await reconcileTaskCommentCounters(workspaceId, taskId);
+
+    return res.status(HTTPSTATUS.OK).json({
+      message: "Counters reconciled successfully",
+      ...result,
+    });
+  }
+);

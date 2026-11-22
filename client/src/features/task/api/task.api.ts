@@ -145,10 +145,11 @@ export const updateCommentApi = async ({
   workspaceId,
   commentId,
   content,
+  expectedEditVersion,
 }: UpdateCommentPayloadType) => {
   const response = await API.put(
     `/comment/workspace/${workspaceId}/comment/${commentId}`,
-    { content }
+    { content, expectedEditVersion }
   );
   return response.data;
 };

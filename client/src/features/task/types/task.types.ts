@@ -124,6 +124,7 @@ export type CommentType = {
   reactions: CommentReactionType[];
   isEdited: boolean;
   editedAt: string | null;
+  editVersion?: number;
   isDeleted: boolean;
   deletedAt: string | null;
   createdAt: string;
@@ -143,6 +144,7 @@ export type UpdateCommentPayloadType = {
   workspaceId: string;
   commentId: string;
   content: any;
+  expectedEditVersion?: number;
 };
 
 export type DeleteCommentPayloadType = {

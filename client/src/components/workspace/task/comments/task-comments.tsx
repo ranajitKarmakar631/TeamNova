@@ -1,5 +1,5 @@
-import React, { useState, useCallback } from "react";
-import { MessageSquare, ArrowUpDown, Loader2, Lock } from "lucide-react";
+import React, { useState, useCallback, useEffect } from "react";
+import { MessageSquare, ArrowUpDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -11,7 +11,8 @@ import { useAuth } from "@/features/auth";
 import useWorkspaceId from "@/hooks/use-workspace-id";
 import { useAuthContext } from "@/context/auth-provider";
 import { Permissions } from "@/constant";
-import { encryptCommentContent } from "@/lib/crypto/e2ee";
+import { useSocketContext } from "@/context/socket-provider";
+import { useQueryClient } from "@tanstack/react-query";
 
 interface TaskCommentsProps {
   taskId: string;
@@ -34,6 +35,8 @@ export const TaskComments: React.FC<TaskCommentsProps> = React.memo(({
   const workspaceId = propWorkspaceId || routeWorkspaceId;
   const { data: authData } = useAuth();
   const currentUserId = authData?.user?._id;
+  const queryClient = useQueryClient();
+  const { socket } = useSocketContext();
 
   const { hasPermission } = useAuthContext();
   const canModerate = hasPermission(Permissions.TASK_DELETE);
@@ -58,6 +61,71 @@ export const TaskComments: React.FC<TaskCommentsProps> = React.memo(({
   const pagination = data?.pagination;
   const totalCount = pagination?.totalCount ?? comments.length;
 
+  // Real-time socket synchronization for live comments & reactions
+  useEffect(() => {
+    if (!socket || !taskId || !workspaceId) return;
+
+    // Join task discussion room
+    socket.emit("task:join", { taskId, workspaceId });
+
+    const handleCommentCreated = (payload: any) => {
+      if (payload.taskId === taskId) {
+        // If current user created this comment, the local mutation already updated cache directly
+        const authorId = (payload.comment?.author?._id || payload.comment?.author)?.toString();
+        if (authorId && currentUserId && authorId === currentUserId.toString()) {
+          return;
+        }
+
+        queryClient.invalidateQueries({
+          queryKey: ["task-comments", workspaceId, taskId],
+        });
+      }
+    };
+
+    const handleCommentUpdated = (payload: any) => {
+      if (payload.taskId === taskId) {
+        queryClient.invalidateQueries({
+          queryKey: ["task-comments", workspaceId, taskId],
+        });
+      }
+    };
+
+    const handleCommentDeleted = (payload: any) => {
+      if (payload.taskId === taskId) {
+        queryClient.invalidateQueries({
+          queryKey: ["task-comments", workspaceId, taskId],
+        });
+      }
+    };
+
+    const handleCommentReaction = (payload: any) => {
+      if (payload.taskId === taskId) {
+        queryClient.setQueriesData({ queryKey: ["task-comments", workspaceId, taskId] }, (oldData: any) => {
+          if (!oldData?.comments) return oldData;
+          return {
+            ...oldData,
+            comments: oldData.comments.map((c: any) =>
+              c._id === payload.commentId ? { ...c, reactions: payload.reactions } : c
+            ),
+          };
+        });
+      }
+    };
+
+    socket.on("comment:created", handleCommentCreated);
+    socket.on("comment:updated", handleCommentUpdated);
+    socket.on("comment:deleted", handleCommentDeleted);
+    socket.on("comment:reaction", handleCommentReaction);
+
+    return () => {
+      socket.emit("task:leave", { taskId });
+      socket.off("comment:created", handleCommentCreated);
+      socket.off("comment:updated", handleCommentUpdated);
+      socket.off("comment:deleted", handleCommentDeleted);
+      socket.off("comment:reaction", handleCommentReaction);
+    };
+  }, [socket, taskId, workspaceId, queryClient]);
+
   const handlePostRootComment = useCallback(
     async ({
       content,
@@ -66,13 +134,10 @@ export const TaskComments: React.FC<TaskCommentsProps> = React.memo(({
       content: any;
       mentions?: string[];
     }) => {
-      // End-to-End Encrypt comment content with AES-256-GCM before sending to backend
-      const encryptedContent = await encryptCommentContent(content, workspaceId);
-
       await createComment({
         workspaceId,
         taskId,
-        content: encryptedContent,
+        content,
         parentId: null,
         mentions,
       });
@@ -90,19 +155,17 @@ export const TaskComments: React.FC<TaskCommentsProps> = React.memo(({
 
   return (
     <div className="flex flex-col gap-3.5 pt-2">
-      {/* Header with E2EE Badge */}
+      {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div className="flex items-center gap-2">
           <MessageSquare className="h-4 w-4 text-foreground/80" />
           <h3 className="text-xs font-semibold text-foreground">
-            Activity & Comments
+            Activity & Discussion
           </h3>
           <div
-            className="flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20"
-            title="Comments are end-to-end encrypted with AES-256-GCM. Server cannot read comment text."
+            className="flex items-center gap-1 text-[10px] font-medium text-primary bg-primary/10 px-2 py-0.5 rounded-full border border-primary/20"
           >
-            <Lock className="h-2.5 w-2.5" />
-            <span>End-to-End Encrypted</span>
+            <span>Live Sync</span>
           </div>
         </div>
 
@@ -142,10 +205,10 @@ export const TaskComments: React.FC<TaskCommentsProps> = React.memo(({
           </div>
         ) : comments.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-6 text-center text-muted-foreground bg-muted/10 rounded-lg border border-dashed border-border/50">
-            <Lock className="h-5 w-5 mb-1.5 text-muted-foreground/50" />
+            <MessageSquare className="h-5 w-5 mb-1.5 text-muted-foreground/50" />
             <p className="text-xs font-medium text-foreground/80">No comments yet</p>
             <p className="text-[11px] text-muted-foreground mt-0.5">
-              Start a discussion. All messages are end-to-end encrypted.
+              Start a discussion. Team members will be notified.
             </p>
           </div>
         ) : (
@@ -157,59 +220,55 @@ export const TaskComments: React.FC<TaskCommentsProps> = React.memo(({
               taskId={taskId}
               currentUserId={currentUserId}
               canModerate={canModerate}
-              isReply={false}
               members={members}
             />
           ))
         )}
-
-        {/* Scalable pagination controls */}
-        {pagination && pagination.totalPages > 1 && (
-          <div className="flex items-center justify-between border-t border-border/40 pt-2 text-[11px] text-muted-foreground">
-            <span>
-              Page {pagination.pageNumber} of {pagination.totalPages}
-            </span>
-            <div className="flex items-center gap-1.5">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={pagination.pageNumber <= 1 || isFetching}
-                onClick={() => setPageNumber((p) => Math.max(1, p - 1))}
-                className="h-6 px-2 text-[11px]"
-              >
-                Previous
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={
-                  pagination.pageNumber >= pagination.totalPages || isFetching
-                }
-                onClick={() =>
-                  setPageNumber((p) => Math.min(pagination.totalPages, p + 1))
-                }
-                className="h-6 px-2 text-[11px]"
-              >
-                {isFetching ? (
-                  <Loader2 className="h-2.5 w-2.5 animate-spin mr-1" />
-                ) : null}
-                Next
-              </Button>
-            </div>
-          </div>
-        )}
       </div>
 
-      {/* Bottom Comment Input Box */}
-      <div className="flex items-start gap-2.5 pt-2 border-t border-border/40">
-        <Avatar className="h-6 w-6 text-[10px] shrink-0 mt-2">
+      {/* Pagination Controls */}
+      {pagination && pagination.totalPages > 1 && (
+        <div className="flex items-center justify-between pt-2 border-t border-border/40 text-xs">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setPageNumber((p) => Math.max(1, p - 1))}
+            disabled={pageNumber === 1 || isFetching}
+            className="h-7 text-xs"
+          >
+            Previous
+          </Button>
+          <span className="text-[11px] text-muted-foreground">
+            Page {pageNumber} of {pagination.totalPages}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              setPageNumber((p) =>
+                pagination.hasMore || p < pagination.totalPages ? p + 1 : p
+              )
+            }
+            disabled={!pagination.hasMore && pageNumber >= pagination.totalPages}
+            className="h-7 text-xs"
+          >
+            Next
+          </Button>
+        </div>
+      )}
+
+      {/* Comment Input Box */}
+      <div className="flex gap-2.5 items-start pt-2 border-t border-border/60">
+        <Avatar className="h-7 w-7 text-[10px] shrink-0 mt-1">
           {currentUserAvatar && (
             <AvatarImage src={currentUserAvatar} alt={currentUserName} />
           )}
           <AvatarFallback
-            className={`${getAvatarColor(currentUserName)} text-white font-medium`}
+            className={`${getAvatarColor(
+              currentUserName
+            )} text-white font-medium`}
           >
             {getAvatarFallbackText(currentUserName)}
           </AvatarFallback>
@@ -220,10 +279,9 @@ export const TaskComments: React.FC<TaskCommentsProps> = React.memo(({
             taskId={taskId}
             workspaceId={workspaceId}
             parentId={null}
-            placeholder="Write an encrypted comment or type '@' to mention..."
-            submitLabel="Post"
-            isSubmitting={isPosting}
             onSubmit={handlePostRootComment}
+            isSubmitting={isPosting}
+            submitLabel="Post comment"
             members={members}
           />
         </div>

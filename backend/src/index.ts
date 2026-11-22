@@ -40,6 +40,10 @@ import {
   closeMeetingWorker,
   closeMeetingReminderQueue,
 } from "./modules/meeting";
+import {
+  startOutboxDispatcher,
+  stopOutboxDispatcher,
+} from "./modules/outbox";
 
 import { redis } from "./redis/redis.service";
 import { closeSocket, initSocket } from "./modules/chats/socket/socket.instance";
@@ -192,6 +196,7 @@ const startServer = async (): Promise<void> => {
     if (process.env.RUN_IN_PROCESS_WORKERS !== "false") {
       initNotificationWorker();
       initMeetingWorker();
+      startOutboxDispatcher();
     }
 
     server.listen(config.PORT, () => {
@@ -224,6 +229,7 @@ const gracefulShutdown = async (signal: string): Promise<void> => {
       });
     }
 
+    stopOutboxDispatcher();
     await Promise.allSettled([closeMeetingWorker(), closeNotificationWorker()]);
     await Promise.allSettled([
       closeMeetingReminderQueue(),

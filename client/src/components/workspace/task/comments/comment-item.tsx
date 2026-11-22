@@ -37,7 +37,6 @@ import {
   useUpdateComment,
 } from "@/features/task";
 import {
-  encryptCommentContent,
   decryptCommentContent,
 } from "@/lib/crypto/e2ee";
 
@@ -136,11 +135,11 @@ export const CommentItem: React.FC<CommentItemProps> = React.memo(({
   const replies = repliesData?.replies || [];
 
   const handleEditSubmit = async ({ content }: { content: any }) => {
-    const encryptedContent = await encryptCommentContent(content, workspaceId);
     await updateComment({
       workspaceId,
       commentId: comment._id,
-      content: encryptedContent,
+      content,
+      expectedEditVersion: comment.editVersion,
     });
     setDecryptedContent(content);
     setIsEditing(false);
@@ -171,12 +170,11 @@ export const CommentItem: React.FC<CommentItemProps> = React.memo(({
     content: any;
     mentions?: string[];
   }) => {
-    const encryptedContent = await encryptCommentContent(content, workspaceId);
     await createComment({
       workspaceId,
       taskId,
       parentId: comment._id,
-      content: encryptedContent,
+      content,
       mentions,
     });
     setIsReplying(false);

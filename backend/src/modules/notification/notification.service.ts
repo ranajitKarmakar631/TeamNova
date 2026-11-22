@@ -196,6 +196,16 @@ export class NotificationService {
   public async processAndSaveNotification(
     data: NotificationJobData
   ): Promise<NotificationDocument> {
+    if (data.data?.idempotencyKey) {
+      const existing = await NotificationModel.findOne({
+        recipient: new mongoose.Types.ObjectId(data.recipient),
+        "data.idempotencyKey": data.data.idempotencyKey,
+      });
+      if (existing) {
+        return existing;
+      }
+    }
+
     const notification = await NotificationModel.create({
       recipient: new mongoose.Types.ObjectId(data.recipient),
       sender: data.sender ? new mongoose.Types.ObjectId(data.sender) : null,

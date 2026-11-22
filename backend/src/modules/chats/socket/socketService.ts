@@ -3,6 +3,7 @@ import type { Server, Socket } from "socket.io";
 import type Redis from "ioredis";
 import { registerNotificationSocketEvents } from "../../notification/notification.socket";
 import MemberModel from "../../member/member.model";
+import TaskModel from "../../task/task.model";
 import Chat from "../chats/chat.model";
 import { REDIS_KEYS } from "../../../redis/redis.keys";
 import { logger } from "../../../common/utils/logger";
@@ -106,6 +107,28 @@ export default class SocketService {
 
     socket.on("message:read", (payload: ConversationPayload) => {
       void this.handleMessageRead(socket, payload);
+    });
+
+    socket.on("task:join", async (payload: { taskId: string; workspaceId: string }) => {
+      try {
+        if (!payload?.taskId || !payload?.workspaceId) return;
+        if (!socket.data?.workspaceIds?.includes(payload.workspaceId)) return;
+        const taskExists = await TaskModel.exists({
+          _id: payload.taskId,
+          workspace: payload.workspaceId,
+        });
+        if (taskExists) {
+          await socket.join(`task:${payload.taskId}`);
+        }
+      } catch (err: any) {
+        logger.debug("[Socket] task:join error: " + err.message);
+      }
+    });
+
+    socket.on("task:leave", async (payload: { taskId: string }) => {
+      if (payload?.taskId) {
+        await socket.leave(`task:${payload.taskId}`);
+      }
     });
 
     socket.on("disconnect", () => {

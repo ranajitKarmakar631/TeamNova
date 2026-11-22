@@ -1,9 +1,12 @@
 import { Router } from "express";
 import {
+  addReactionController,
   createCommentController,
   deleteCommentController,
   getCommentRepliesController,
   getTaskCommentsController,
+  reconcileCountersController,
+  removeReactionController,
   toggleReactionController,
   updateCommentController,
 } from "./comment.controller";
@@ -32,6 +35,16 @@ commentRoutes.get(
 );
 commentRoutes.get("/tasks/:taskId", getTaskCommentsController);
 commentRoutes.get("/task/:taskId", getTaskCommentsController);
+
+// Counter reconciliation
+commentRoutes.post(
+  "/workspaces/:workspaceId/tasks/:taskId/reconcile-counters",
+  reconcileCountersController
+);
+commentRoutes.post(
+  "/workspace/:workspaceId/task/:taskId/reconcile-counters",
+  reconcileCountersController
+);
 
 // 2. Thread replies
 commentRoutes.get(
@@ -74,7 +87,25 @@ commentRoutes.delete(
 );
 commentRoutes.delete("/:commentId", deleteCommentController);
 
-// 4. Reactions
+// 4. Idempotent Reactions (PUT to add, DELETE to remove)
+commentRoutes.put(
+  "/workspaces/:workspaceId/comments/:commentId/reactions/:emoji",
+  addReactionController
+);
+commentRoutes.put(
+  "/workspace/:workspaceId/comment/:commentId/reactions/:emoji",
+  addReactionController
+);
+commentRoutes.delete(
+  "/workspaces/:workspaceId/comments/:commentId/reactions/:emoji",
+  removeReactionController
+);
+commentRoutes.delete(
+  "/workspace/:workspaceId/comment/:commentId/reactions/:emoji",
+  removeReactionController
+);
+
+// 5. Backward-Compatible Toggle Reactions (POST)
 commentRoutes.post(
   "/workspaces/:workspaceId/comments/:commentId/reactions",
   toggleReactionController
@@ -100,4 +131,3 @@ commentRoutes.post("/:commentId/reaction", toggleReactionController);
 commentRoutes.post("/:commentId/react", toggleReactionController);
 
 export default commentRoutes;
-
