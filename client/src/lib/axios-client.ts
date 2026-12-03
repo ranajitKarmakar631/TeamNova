@@ -66,15 +66,19 @@ API.interceptors.response.use(
         } catch (refreshError) {
           processQueue(refreshError);
 
-          // Prevent infinite reload loop: only redirect and clear cache if not already on an auth page
+          // Prevent infinite reload loop: only redirect and clear cache if not already on an auth/public page
+          const pathname = window.location.pathname;
           const isAuthPage =
-            window.location.pathname === "/" ||
-            window.location.pathname.startsWith("/sign-up") ||
-            window.location.pathname.startsWith("/google/oauth");
+            pathname === "/" ||
+            pathname === "/landing" ||
+            pathname.startsWith("/sign-in") ||
+            pathname.startsWith("/login") ||
+            pathname.startsWith("/sign-up") ||
+            pathname.startsWith("/google/oauth");
 
           if (!isAuthPage) {
             clearAppQueryCache();
-            window.location.href = "/";
+            window.location.href = "/sign-in";
           }
 
           return Promise.reject(refreshError);

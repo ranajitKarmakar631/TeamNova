@@ -36,6 +36,7 @@ function getSafeReturnUrl(raw: string | null): string | null {
 import { useRegisterMutation } from "@/features/auth";
 import { toast } from "@/hooks/use-toast";
 import { Loader } from "lucide-react";
+import { PROTECTED_ROUTES } from "@/routes/common/routePaths";
 
 const SignUp = () => {
   const navigate = useNavigate();
@@ -70,7 +71,7 @@ const SignUp = () => {
     mutate(values, {
       onSuccess: () => {
         const safeReturnUrl = getSafeReturnUrl(returnUrl);
-        navigate(safeReturnUrl || "/");
+        navigate(safeReturnUrl || PROTECTED_ROUTES.CREATE_WORKSPACE);
       },
       onError: (error) => {
         toast({
@@ -197,8 +198,8 @@ const SignUp = () => {
                       <Link
                         to={
                           returnUrl
-                            ? `/?returnUrl=${encodeURIComponent(returnUrl)}`
-                            : "/"
+                            ? `/sign-in?returnUrl=${encodeURIComponent(returnUrl)}`
+                            : "/sign-in"
                         }
                         className="underline underline-offset-4"
                       >

@@ -12,8 +12,8 @@ export const useLoginMutation = (
   return useMutation({
     mutationFn: loginApi,
     ...options,
-    onSuccess: (data, variables, context) => {
-      queryClient.invalidateQueries({ queryKey: authKeys.authUser });
+    onSuccess: async (data, variables, context) => {
+      await queryClient.refetchQueries({ queryKey: authKeys.authUser });
       options?.onSuccess?.(data, variables, context);
     },
   });

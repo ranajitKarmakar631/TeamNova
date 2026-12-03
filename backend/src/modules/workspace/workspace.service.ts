@@ -70,7 +70,9 @@ export const createWorkspaceService = async (
 
   await deleteCache(
     REDIS_KEYS.WORKSPACE_MEMBERS(workspace._id.toString()),
-    REDIS_KEYS.WORKSPACE_EXISTS(workspace._id.toString())
+    REDIS_KEYS.WORKSPACE_EXISTS(workspace._id.toString()),
+    REDIS_KEYS.USER_SESSION(userId),
+    REDIS_KEYS.USER_PROFILE(userId)
   );
 
   return {
@@ -292,10 +294,12 @@ export const removeWorkspaceMemberService = async (
     await targetUser.save();
   }
 
-  // Invalidate member role and workspace members list cache
+  // Invalidate member role, workspace members list, and user profile/session cache
   await deleteCache(
     REDIS_KEYS.WORKSPACE_MEMBER_ROLE(workspaceId, member.userId.toString()),
-    REDIS_KEYS.WORKSPACE_MEMBERS(workspaceId)
+    REDIS_KEYS.WORKSPACE_MEMBERS(workspaceId),
+    REDIS_KEYS.USER_SESSION(member.userId.toString()),
+    REDIS_KEYS.USER_PROFILE(member.userId.toString())
   );
 
   return {

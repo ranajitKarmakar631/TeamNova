@@ -4,10 +4,10 @@ import { Navigate, Outlet } from "react-router-dom";
 import { PROTECTED_ROUTES } from "./common/routePaths";
 
 const AuthRoute = () => {
-  const { data: authData, isLoading } = useAuth();
+  const { data: authData, isLoading, isFetching } = useAuth();
   const user = authData?.user;
 
-  if (isLoading) return <DashboardSkeleton />;
+  if (isLoading || (isFetching && !user)) return <DashboardSkeleton />;
 
   if (!user) return <Outlet />;
 

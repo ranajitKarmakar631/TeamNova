@@ -4,10 +4,10 @@ import { Navigate } from "react-router-dom";
 import { PROTECTED_ROUTES } from "./common/routePaths";
 
 const WorkspaceRedirect = () => {
-  const { data: authData, isLoading } = useAuth();
+  const { data: authData, isLoading, isFetching } = useAuth();
   const user = authData?.user;
 
-  if (isLoading) {
+  if (isLoading || (isFetching && !user)) {
     return <DashboardSkeleton />;
   }
 

@@ -20,11 +20,11 @@ export const useCreateWorkspaceMutation = (
   return useMutation({
     mutationFn: createWorkspaceApi,
     ...options,
-    onSuccess: (data, variables, context) => {
+    onSuccess: async (data, variables, context) => {
       queryClient.resetQueries({
         queryKey: workspaceKeys.userWorkspaces,
       });
-      queryClient.invalidateQueries({
+      await queryClient.invalidateQueries({
         queryKey: authKeys.authUser,
       });
       options?.onSuccess?.(data, variables, context);
