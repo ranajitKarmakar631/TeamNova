@@ -6,6 +6,7 @@ import {
   LandingPage,
   MeetingsPage,
   Members,
+  PersonalWorkspace,
   ProjectDetails,
   Projects,
   SendInvite,
@@ -37,6 +38,8 @@ export const protectedRoutePaths = [
   { path: PROTECTED_ROUTES.TEAM_DETAILS, element: <TeamDetails /> },
   { path: PROTECTED_ROUTES.MEETINGS, element: <MeetingsPage /> },
   { path: PROTECTED_ROUTES.INVITE, element: <SendInvite /> },
+  { path: PROTECTED_ROUTES.PERSONAL, element: <PersonalWorkspace /> },
+  { path: PROTECTED_ROUTES.PERSONAL_DIRECT, element: <PersonalWorkspace /> },
   ...(import.meta.env.VITE_ENABLE_CHAT === "true"
     ? [{ path: PROTECTED_ROUTES.CHAT, element: <ChatPage /> }]
     : []),

@@ -24,4 +24,7 @@ export const TeamDetails = lazy(() => import("@/page/workspace/TeamDetails"));
 export const SendInvite = lazy(() => import("@/page/workspace/SendInvite"));
 export const ChatPage = lazy(() => import("@/chat/Page"));
 export const MeetingsPage = lazy(() => import("@/page/workspace/Meetings"));
+export const PersonalWorkspace = lazy(
+  () => import("@/page/personal/PersonalWorkspace")
+);
 

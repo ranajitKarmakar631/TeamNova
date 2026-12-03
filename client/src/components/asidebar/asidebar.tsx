@@ -45,10 +45,10 @@ const Asidebar = () => {
       <Sidebar collapsible="icon">
         <SidebarHeader className="!py-0 dark:bg-background">
           <div className="flex h-[50px] items-center justify-start w-full px-1">
-            <Logo url={`/workspace/${workspaceId}`} />
+            <Logo url={workspaceId ? `/workspace/${workspaceId}` : "/personal"} />
             {open && (
               <Link
-                to={`/workspace/${workspaceId}`}
+                to={workspaceId ? `/workspace/${workspaceId}` : "/personal"}
                 className="hidden md:flex ml-2 items-center gap-2 self-center font-medium"
               >
                 TaskNova

@@ -21,6 +21,8 @@ export const PROTECTED_ROUTES = {
   MEETINGS: "/workspace/:workspaceId/meetings",
   INVITE: '/workspace/:workspaceId/send-invite',
   CHAT: '/workspace/:workspaceId/chat',
+  PERSONAL: "/workspace/:workspaceId/personal",
+  PERSONAL_DIRECT: "/personal",
 };
 
 export const BASE_ROUTE = {

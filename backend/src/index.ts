@@ -40,6 +40,7 @@ import {
   closeMeetingWorker,
   closeMeetingReminderQueue,
 } from "./modules/meeting";
+import { personalRoutes } from "./modules/personal";
 import {
   startOutboxDispatcher,
   stopOutboxDispatcher,
@@ -63,8 +64,8 @@ if (config.NODE_ENV === "production") {
 
 app.use(securityHeadersMiddleware);
 app.use(requestCorrelationMiddleware);
-app.use(express.json({ limit: "256kb" }));
-app.use(express.urlencoded({ extended: true, limit: "256kb" }));
+app.use(express.json({ limit: "15mb" }));
+app.use(express.urlencoded({ extended: true, limit: "15mb" }));
 app.use(cookieParser());
 
 const allowedOrigins = config.FRONTEND_ORIGIN.split(",")
@@ -151,6 +152,7 @@ function mountApiRoutes(prefix: string): void {
   app.use(`${prefix}/teams`, apiRateLimiter, isAuthenticated, teamRoute);
   app.use(`${prefix}/notifications`, apiRateLimiter, isAuthenticated, notificationRoutes);
   app.use(`${prefix}/meetings`, apiRateLimiter, isAuthenticated, meetingRoutes);
+  app.use(`${prefix}/personal`, apiRateLimiter, isAuthenticated, personalRoutes);
 
   // Backward-compatible singular mounts
   app.use(`${prefix}/user`, apiRateLimiter, isAuthenticated, userRoutes);

@@ -17,7 +17,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import useWorkspaceId from "@/hooks/use-workspace-id";
 import useCreateWorkspaceDialog from "@/hooks/use-create-workspace-dialog";
 import { useAllWorkspacesQuery } from "@/features/workspace";
@@ -32,6 +32,7 @@ export function WorkspaceSwitcher() {
   const { isMobile } = useSidebar();
 
   const { onOpen } = useCreateWorkspaceDialog();
+  const location = useLocation();
   const workspaceId = useWorkspaceId();
 
   const [activeWorkspace, setActiveWorkspace] = React.useState<WorkspaceType>();
@@ -50,10 +51,12 @@ export function WorkspaceSwitcher() {
 
       if (workspace) {
         setActiveWorkspace((prev) => (prev?._id === workspace._id ? prev : workspace));
-        if (!workspaceId) navigate(`/workspace/${workspace._id}`);
+        if (!workspaceId && !location.pathname.startsWith("/personal")) {
+          navigate(`/workspace/${workspace._id}`);
+        }
       }
     }
-  }, [workspaceId, workspaces, navigate]);
+  }, [workspaceId, workspaces, navigate, location.pathname]);
 
   const onSelect = (workspace: WorkspaceType) => {
     setActiveWorkspace(workspace);

@@ -12,6 +12,7 @@ import {
 import { Separator } from "./ui/separator";
 import { Link, useLocation } from "react-router-dom";
 import useWorkspaceId from "@/hooks/use-workspace-id";
+import { useAllWorkspacesQuery } from "@/features/workspace";
 
 interface BreadcrumbSegment {
   label: string;
@@ -20,7 +21,10 @@ interface BreadcrumbSegment {
 
 const Header = () => {
   const location = useLocation();
-  const workspaceId = useWorkspaceId();
+  const workspaceIdFromUrl = useWorkspaceId();
+  const { data: workspacesData } = useAllWorkspacesQuery();
+  const workspaceId =
+    workspaceIdFromUrl || workspacesData?.workspaces?.[0]?._id || "";
   const pathname = location.pathname;
 
   const getBreadcrumbs = (): BreadcrumbSegment[] => {
@@ -57,6 +61,9 @@ const Header = () => {
     if (pathname.includes("/settings")) {
       return [{ label: "Settings" }];
     }
+    if (pathname.includes("/personal")) {
+      return [{ label: "Personal" }];
+    }
     if (pathname.includes("/send-invite") || pathname.includes("/invite")) {
       return [{ label: "Invite Member" }];
     }
@@ -80,7 +87,9 @@ const Header = () => {
                 </BreadcrumbPage>
               ) : (
                 <BreadcrumbLink asChild>
-                  <Link to={`/workspace/${workspaceId}`}>Dashboard</Link>
+                  <Link to={workspaceId ? `/workspace/${workspaceId}` : "/personal"}>
+                    Dashboard
+                  </Link>
                 </BreadcrumbLink>
               )}
             </BreadcrumbItem>

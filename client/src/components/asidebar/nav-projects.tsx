@@ -37,6 +37,7 @@ import {
   useProjectsQuery,
   PaginationType,
 } from "@/features/project";
+import { useAllWorkspacesQuery } from "@/features/workspace";
 import { toast } from "@/hooks/use-toast";
 
 export function NavProjects() {
@@ -45,7 +46,10 @@ export function NavProjects() {
   const pathname = location.pathname;
 
   const queryClient = useQueryClient();
-  const workspaceId = useWorkspaceId();
+  const workspaceIdFromUrl = useWorkspaceId();
+  const { data: workspacesData } = useAllWorkspacesQuery();
+  const workspaceId =
+    workspaceIdFromUrl || workspacesData?.workspaces?.[0]?._id || "";
 
   const { isMobile } = useSidebar();
   const { onOpen } = useCreateProjectDialog();
@@ -132,7 +136,7 @@ export function NavProjects() {
         </SidebarGroupLabel>
         <SidebarMenu className="h-[320px] scrollbar-no-track overflow-y-auto pb-2">
           {isError ? <div>Error occured</div> : null}
-          {isPending ? (
+          {workspaceId && isPending ? (
             <Loader
               className=" w-5 h-5
              animate-spin
@@ -140,7 +144,7 @@ export function NavProjects() {
             />
           ) : null}
 
-          {!isPending && projects?.length === 0 ? (
+          {(!workspaceId || (!isPending && projects?.length === 0)) ? (
             <div className="pl-3">
               <p className="text-xs text-muted-foreground">
                 There is no projects in this Workspace yet. Projects you create
