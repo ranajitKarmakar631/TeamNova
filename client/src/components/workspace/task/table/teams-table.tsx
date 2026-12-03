@@ -1,4 +1,4 @@
-import { FC, useState, useMemo } from "react";
+import { FC, useState, useMemo, useEffect } from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { X, Search, Shield, UserCheck } from "lucide-react";
@@ -39,7 +39,7 @@ const TeamsTable = () => {
     [workspaceId, associations]
   );
 
-  const { data, isLoading } = useTeamsQuery({
+  const { data, isLoading, isError } = useTeamsQuery({
     workspaceId,
     keyword: filters.keyword,
     status: filters.status,
@@ -47,6 +47,10 @@ const TeamsTable = () => {
     pageNumber,
     pageSize,
   });
+
+  useEffect(() => {
+    setPageNumber(1);
+  }, [filters.keyword, filters.status, viewFilter]);
 
   const teams: TeamType[] = data?.teams || [];
   const totalCount = data?.pagination?.totalCount || 0;
@@ -69,6 +73,11 @@ const TeamsTable = () => {
 
   return (
     <div className="w-full relative space-y-4">
+      {isError && (
+        <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+          Failed to load teams. Please refresh or try again.
+        </div>
+      )}
       <DataTable
         isLoading={isLoading}
         data={teams}

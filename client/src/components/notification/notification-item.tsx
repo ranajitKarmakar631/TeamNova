@@ -138,7 +138,7 @@ export const NotificationItem: React.FC<NotificationItemProps> = ({
 
       <div
         onClick={(e) => e.stopPropagation()}
-        className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 shrink-0 ml-1"
+        className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity flex items-center gap-1 shrink-0 ml-1"
       >
         {!notification.isRead && (
           <button

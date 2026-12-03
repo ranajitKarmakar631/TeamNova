@@ -152,12 +152,15 @@ export const TaskBoard: React.FC<TaskBoardProps> = ({
       });
 
       // Quietly invalidate queries to sync state with server
+      const resolvedProjectId = taskToMove.project?._id || projectId;
       queryClient.invalidateQueries({
         queryKey: ["all-tasks", workspaceId],
       });
-      queryClient.invalidateQueries({
-        queryKey: ["project-analytics", workspaceId],
-      });
+      if (resolvedProjectId) {
+        queryClient.invalidateQueries({
+          queryKey: ["project-analytics", resolvedProjectId],
+        });
+      }
     } catch (err: any) {
       // Revert optimistic update
       queryClient.setQueriesData<any>(

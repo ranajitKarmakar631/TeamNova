@@ -17,6 +17,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useDeleteProjectMutation, ProjectType } from "@/features/project";
 import { toast } from "@/hooks/use-toast";
 import EditProjectDialog from "../edit-project-dialog";
+import { useAuthContext } from "@/context/auth-provider";
+import { Permissions } from "@/constant";
 
 interface ProjectTableRowActionsProps {
   row: Row<ProjectType>;
@@ -28,6 +30,9 @@ export function ProjectTableRowActions({ row }: ProjectTableRowActionsProps) {
 
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { hasPermission } = useAuthContext();
+  const canEdit = hasPermission(Permissions.EDIT_PROJECT);
+  const canDelete = hasPermission(Permissions.DELETE_PROJECT);
   const workspaceId = useWorkspaceId();
 
   const project = row.original;
@@ -100,25 +105,30 @@ export function ProjectTableRowActions({ row }: ProjectTableRowActionsProps) {
             <ExternalLink className="w-4 h-4 mr-2" /> View Details
           </DropdownMenuItem>
 
-          <DropdownMenuItem
-            className="cursor-pointer"
-            onClick={() => setOpenEditDialog(true)}
-          >
-            <Pencil className="w-4 h-4 mr-2" /> Edit Project
-          </DropdownMenuItem>
+          {canEdit && (
+            <DropdownMenuItem
+              className="cursor-pointer"
+              onClick={() => setOpenEditDialog(true)}
+            >
+              <Pencil className="w-4 h-4 mr-2" /> Edit Project
+            </DropdownMenuItem>
+          )}
 
           <DropdownMenuItem className="cursor-pointer" onClick={handleCopyLink}>
             <Copy className="w-4 h-4 mr-2" /> Copy Link
           </DropdownMenuItem>
 
-          <DropdownMenuSeparator />
-
-          <DropdownMenuItem
-            className="!text-destructive cursor-pointer"
-            onClick={() => setOpenDialog(true)}
-          >
-            <Trash2 className="w-4 h-4 mr-2" /> Delete Project
-          </DropdownMenuItem>
+          {canDelete && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                className="!text-destructive cursor-pointer"
+                onClick={() => setOpenDialog(true)}
+              >
+                <Trash2 className="w-4 h-4 mr-2" /> Delete Project
+              </DropdownMenuItem>
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
 

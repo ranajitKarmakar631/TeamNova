@@ -242,9 +242,9 @@ export const assignMemberToScopeService = async (
   const isCreator = scopeDoc?.createdBy?.toString() === currentUserId.toString();
 
   // 3. Check management permission:
-  // If assigning someone else, MANAGE permission is required.
-  // If self-joining, any workspace member can join.
-  if (!isSelf) {
+  // If assigning someone else OR requesting a non-MEMBER role (e.g., HEAD/LEAD),
+  // MANAGE permission is strictly required to prevent self-escalation.
+  if (!isSelf || (role && role !== AssociationRoles.MEMBER)) {
     await verifyScopePermission(currentUserId, workspaceId, scopeType, scopeId, "MANAGE");
   }
 
@@ -908,27 +908,44 @@ export const getUserAssociationsService = async (
 
   const associations = await AssociationModel.find(filter).lean().exec();
 
-  // Populate scope details dynamically
-  const populatedAssociations = await Promise.all(
-    associations.map(async (assoc) => {
-      let scopeDetails: any = null;
+  // Batch-load scope details to avoid N+1 queries
+  const teamIds = associations
+    .filter((a) => a.scopeType === AssociationScope.TEAM)
+    .map((a) => a.scopeId);
+  const projectIds = associations
+    .filter((a) => a.scopeType === AssociationScope.PROJECT)
+    .map((a) => a.scopeId);
 
-      if (assoc.scopeType === AssociationScope.TEAM) {
-        scopeDetails = await TeamModel.findById(assoc.scopeId)
+  const [teams, projects] = await Promise.all([
+    teamIds.length > 0
+      ? TeamModel.find({ _id: { $in: teamIds } })
           .select("name slug description status")
-          .lean();
-      } else if (assoc.scopeType === AssociationScope.PROJECT) {
-        scopeDetails = await ProjectModel.findById(assoc.scopeId)
+          .lean()
+      : Promise.resolve([]),
+    projectIds.length > 0
+      ? ProjectModel.find({ _id: { $in: projectIds } })
           .select("name emoji description")
-          .lean();
-      }
+          .lean()
+      : Promise.resolve([]),
+  ]);
 
-      return {
-        ...assoc,
-        scopeDetails,
-      };
-    })
-  );
+  const teamMap = new Map(teams.map((t) => [t._id.toString(), t]));
+  const projectMap = new Map(projects.map((p) => [p._id.toString(), p]));
+
+  const populatedAssociations = associations.map((assoc) => {
+    const scopeIdStr = assoc.scopeId.toString();
+    const scopeDetails =
+      assoc.scopeType === AssociationScope.TEAM
+        ? teamMap.get(scopeIdStr) ?? null
+        : assoc.scopeType === AssociationScope.PROJECT
+        ? projectMap.get(scopeIdStr) ?? null
+        : null;
+
+    return {
+      ...assoc,
+      scopeDetails,
+    };
+  });
 
   return {
     associations: populatedAssociations,

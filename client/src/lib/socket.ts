@@ -5,7 +5,10 @@ const getSocketUrl = (): string => {
   if (baseURL) {
     return baseURL.replace(/\/api\/?$/, "");
   }
-  return "http://localhost:5000";
+  if (typeof window !== "undefined") {
+    return window.location.origin;
+  }
+  return "";
 };
 
 let socket: Socket | null = null;
@@ -36,8 +39,9 @@ export const connectSocket = (token?: string): Socket => {
 };
 
 export const disconnectSocket = (): void => {
-  if (socket && socket.connected) {
+  if (socket) {
     socket.disconnect();
+    socket = null;
   }
 };
 

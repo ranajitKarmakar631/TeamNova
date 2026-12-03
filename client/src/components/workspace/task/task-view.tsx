@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import useWorkspaceId from "@/hooks/use-workspace-id";
 import { useAuth } from "@/features/auth";
@@ -43,6 +43,17 @@ export const TaskView: React.FC<TaskViewProps> = ({ projectId: propProjectId }) 
   const [pageNumber, setPageNumber] = useState(1);
   const [pageSize, setPageSize] = useState(viewMode === "board" ? 100 : 10);
 
+  useEffect(() => {
+    setPageNumber(1);
+  }, [
+    filters.keyword,
+    filters.priority,
+    filters.status,
+    filters.projectId,
+    filters.assigneeId,
+    filters.teamId,
+  ]);
+
   // When switching views, adjust page size if needed
   const handleViewChange = (newView: "board" | "list" | "calendar") => {
     setFilters({
@@ -76,7 +87,7 @@ export const TaskView: React.FC<TaskViewProps> = ({ projectId: propProjectId }) 
       : (filters.assigneeId || currentUserId || null);
 
   // Query tasks with keepPreviousData to completely eliminate "jhatka" (layout shifts / blank flickers)
-  const { data, isLoading, isFetching } = useTasksQuery({
+  const { data, isLoading, isFetching, isError } = useTasksQuery({
     workspaceId,
     keyword: filters.keyword,
     priority: (filters.priority as TaskPriorityEnumType) || null,
@@ -123,6 +134,11 @@ export const TaskView: React.FC<TaskViewProps> = ({ projectId: propProjectId }) 
       />
 
       {/* 3. Main Views */}
+      {isError && (
+        <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+          Failed to load tasks. Please refresh or try again.
+        </div>
+      )}
       {viewMode === "board" && (
         <TaskBoard
           tasks={tasks}

@@ -31,13 +31,13 @@ const WorkspaceDashboard = () => {
   const canCreateTask = hasPermission(Permissions.TASK_CREATE);
 
   // Fetch workspace data
-  const { data: projectsData, isLoading: projectsLoading } = useProjectsQuery({
+  const { data: projectsData, isLoading: projectsLoading, isError: projectsError } = useProjectsQuery({
     workspaceId,
     pageSize: 20,
     pageNumber: 1,
   });
 
-  const { data: tasksData, isLoading: tasksLoading } = useTasksQuery({
+  const { data: tasksData, isLoading: tasksLoading, isError: tasksError } = useTasksQuery({
     workspaceId,
     pageSize: 100,
     pageNumber: 1,
@@ -54,7 +54,7 @@ const WorkspaceDashboard = () => {
     };
   }, []);
 
-  const { data: meetingsData, isLoading: meetingsLoading } =
+  const { data: meetingsData, isLoading: meetingsLoading, isError: meetingsError } =
     useGetCalendarMeetingsQuery(workspaceId, startIso, endIso);
 
   const { data: notificationsData, isLoading: notificationsLoading } =
@@ -64,11 +64,13 @@ const WorkspaceDashboard = () => {
       limit: 6,
     });
 
+  const hasDashboardError = projectsError || tasksError || meetingsError;
+
   const projects = projectsData?.projects ?? [];
   const totalProjectsCount =
     projectsData?.pagination?.totalCount ?? projects.length;
 
-  const allTasks = tasksData?.tasks ?? [];
+  const allTasks = useMemo(() => tasksData?.tasks ?? [], [tasksData?.tasks]);
   const membersCount = membersData?.members?.length ?? 0;
 
   const upcomingMeetings = useMemo(() => {
@@ -245,10 +247,16 @@ const WorkspaceDashboard = () => {
           <RecentActivityCard
             notifications={notifications}
             recentTasks={allTasks}
-            isLoading={notificationsLoading && tasksLoading}
+            isLoading={notificationsLoading || tasksLoading}
           />
         </div>
       </div>
+
+      {hasDashboardError && (
+        <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+          Some dashboard data failed to load. Please refresh to try again.
+        </div>
+      )}
 
       {/* Bottom Task Snapshot Section */}
       <TaskSnapshotSection tasks={allTasks} isLoading={tasksLoading} />

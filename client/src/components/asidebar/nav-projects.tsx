@@ -131,7 +131,11 @@ export function NavProjects() {
           </PermissionsGuard>
         </SidebarGroupLabel>
         <SidebarMenu className="h-[320px] scrollbar-no-track overflow-y-auto pb-2">
-          {isError ? <div>Error occured</div> : null}
+          {isError ? (
+            <div className="px-3 py-2 text-xs text-destructive">
+              Failed to load projects.
+            </div>
+          ) : null}
           {isPending ? (
             <Loader
               className=" w-5 h-5

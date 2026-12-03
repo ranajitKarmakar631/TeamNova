@@ -1,9 +1,19 @@
 import { z } from "zod";
+import mongoose from "mongoose";
+
+const isHttpUrl = (val: string) => {
+  try {
+    const parsed = new URL(val);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+};
 
 export const commentIdSchema = z
   .string()
   .trim()
-  .min(1, "Comment ID is required");
+  .refine((val) => mongoose.isValidObjectId(val), "Invalid comment ID");
 
 export const attachmentSchema = z.object({
   name: z
@@ -15,7 +25,8 @@ export const attachmentSchema = z.object({
     .string()
     .trim()
     .url("Attachment must be a valid URL")
-    .max(2048, "URL too long"),
+    .max(2048, "URL too long")
+    .refine(isHttpUrl, "Attachment URL must use http or https"),
   size: z
     .number()
     .nonnegative()

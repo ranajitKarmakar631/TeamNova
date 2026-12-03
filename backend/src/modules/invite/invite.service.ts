@@ -455,7 +455,7 @@ export const revokeInvitationService = async (
   const invitation = await WorkspaceInvitation.findOne({
     _id: invitationId,
     workspaceId,
-  });
+  }).select("+tokenHash");
 
   if (!invitation) {
     throw new NotFoundException("Invitation not found");

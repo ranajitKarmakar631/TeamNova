@@ -1432,6 +1432,8 @@ export const createTopicService = async (
     throw new NotFoundException("Meeting not found");
   }
 
+  await assertCanViewMeeting(meeting, workspaceId, userId, userRole);
+
   if (meeting.isAgendaFinalized) {
     throw new BadRequestException("The agenda for this meeting has been finalized");
   }
@@ -1779,6 +1781,11 @@ export const updateActionItemService = async (
   const meeting = await MeetingModel.findOne({ _id: meetingId, workspaceId });
   if (!meeting) {
     throw new NotFoundException("Meeting not found");
+  }
+
+  await assertCanViewMeeting(meeting, workspaceId, userId, userRole);
+  if (!canUserManageMeeting(meeting, userId, userRole)) {
+    throw new UnauthorizedException("You are not authorized to update action items");
   }
 
   const actionItem = await MeetingActionItemModel.findOne({

@@ -129,7 +129,7 @@ const SignUp = () => {
                               </FormLabel>
                               <FormControl>
                                 <Input
-                                  placeholder="Joh Doe"
+                                  placeholder="John Doe"
                                   className="!h-[48px]"
                                   {...field}
                                 />

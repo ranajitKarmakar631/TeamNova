@@ -6,19 +6,28 @@ class RedisService {
   public static getInstance(): Redis {
     if (!RedisService.instance) {
       const useTls = process.env.REDIS_TLS === "true";
+      const isTest =
+        process.env.NODE_ENV === "test" || process.execArgv.includes("--test");
       RedisService.instance = new Redis({
         host: process.env.REDIS_HOST ?? "127.0.0.1",
         port: Number(process.env.REDIS_PORT ?? 6379),
         password: process.env.REDIS_PASSWORD || undefined,
-        connectTimeout: Number(process.env.REDIS_CONNECT_TIMEOUT_MS ?? 5000),
-        maxRetriesPerRequest: 3,
-        enableReadyCheck: true,
-        retryStrategy: (times: number) => Math.min(times * 200, 3000),
+        connectTimeout: isTest
+          ? 500
+          : Number(process.env.REDIS_CONNECT_TIMEOUT_MS ?? 5000),
+        maxRetriesPerRequest: isTest ? 0 : 3,
+        lazyConnect: isTest,
+        enableReadyCheck: !isTest,
+        retryStrategy: isTest
+          ? () => null
+          : (times: number) => Math.min(times * 200, 3000),
         ...(useTls ? { tls: {} } : {}),
       });
 
       RedisService.instance.on("error", (err: Error) => {
-        console.error("Redis error:", err.message);
+        if (!isTest) {
+          console.error("Redis error:", err.message);
+        }
       });
 
       RedisService.instance.on("connect", () => console.log("Redis connected"));

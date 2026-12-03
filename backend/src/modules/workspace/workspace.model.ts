@@ -90,14 +90,29 @@ WorkspaceSchema.methods.resetInviteCode = function () {
   this.inviteCode = generateInviteCode();
 };
 
-WorkspaceSchema.pre("validate", function (this: IWorkspaceDocument, next) {
+WorkspaceSchema.pre("validate", async function (this: IWorkspaceDocument) {
   if (this.name && (!this.slug || this.isModified("name"))) {
-    this.slug = this.name
-      .toLowerCase()
-      .trim()
-      .replace(/[^\w\s-]/g, "")
-      .replace(/\s+/g, "-")
-      .replace(/-+/g, "-");
+    const baseSlug =
+      this.name
+        .toLowerCase()
+        .trim()
+        .replace(/[^\w\s-]/g, "")
+        .replace(/\s+/g, "-")
+        .replace(/-+/g, "-")
+        .replace(/^-|-$/g, "") || "workspace";
+
+    let candidate = baseSlug;
+    const Workspace = mongoose.models.Workspace as Model<IWorkspaceDocument> | undefined;
+    if (Workspace) {
+      const conflict = await Workspace.exists({
+        slug: candidate,
+        _id: { $ne: this._id },
+      });
+      if (conflict) {
+        candidate = `${baseSlug}-${generateInviteCode().toLowerCase().slice(0, 6)}`;
+      }
+    }
+    this.slug = candidate;
   }
   if (this.owner && !this.ownerId) {
     this.ownerId = this.owner;
@@ -108,7 +123,6 @@ WorkspaceSchema.pre("validate", function (this: IWorkspaceDocument, next) {
   if (!this.inviteCode) {
     this.inviteCode = generateInviteCode();
   }
-  if (typeof next === "function") next();
 });
 
 export const WorkspaceModel: Model<IWorkspaceDocument> =

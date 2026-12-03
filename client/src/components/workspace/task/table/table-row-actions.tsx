@@ -16,7 +16,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import useWorkspaceId from "@/hooks/use-workspace-id";
 import { useDeleteTaskMutation, TaskType } from "@/features/task";
 import { toast } from "@/hooks/use-toast";
-import EditTaskDialog from "../edit-task-dialog"; // Import the Edit Dialog
+import EditTaskDialog from "../edit-task-dialog";
+import { useAuthContext } from "@/context/auth-provider";
+import { Permissions } from "@/constant";
 
 interface DataTableRowActionsProps {
   row: Row<TaskType>;
@@ -28,6 +30,9 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
 
   const queryClient = useQueryClient();
   const workspaceId = useWorkspaceId();
+  const { hasPermission } = useAuthContext();
+  const canEdit = hasPermission(Permissions.EDIT_TASK);
+  const canDelete = hasPermission(Permissions.DELETE_TASK);
 
   const { mutate, isPending } = useDeleteTaskMutation();
 
@@ -56,6 +61,10 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
     );
   };
 
+  if (!canEdit && !canDelete) {
+    return null;
+  }
+
   return (
     <>
       <DropdownMenu>
@@ -66,20 +75,22 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-[160px]">
-          {/* Edit Task Option */}
-          <DropdownMenuItem className="cursor-pointer" onClick={() => setOpenEditDialog(true)}>
-            <Pencil className="w-4 h-4 mr-2" /> Edit Task
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
+          {canEdit && (
+            <DropdownMenuItem className="cursor-pointer" onClick={() => setOpenEditDialog(true)}>
+              <Pencil className="w-4 h-4 mr-2" /> Edit Task
+            </DropdownMenuItem>
+          )}
+          {canEdit && canDelete && <DropdownMenuSeparator />}
 
-          {/* Delete Task Option */}
-          <DropdownMenuItem
-            className="!text-destructive cursor-pointer"
-            onClick={() => setOpenDialog(true)}
-          >
-            Delete Task
-            <DropdownMenuShortcut>⌘⌫</DropdownMenuShortcut>
-          </DropdownMenuItem>
+          {canDelete && (
+            <DropdownMenuItem
+              className="!text-destructive cursor-pointer"
+              onClick={() => setOpenDialog(true)}
+            >
+              Delete Task
+              <DropdownMenuShortcut>⌘⌫</DropdownMenuShortcut>
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
 

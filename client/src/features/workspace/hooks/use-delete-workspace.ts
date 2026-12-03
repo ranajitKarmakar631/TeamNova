@@ -18,6 +18,9 @@ export const useDeleteWorkspaceMutation = (
     mutationFn: deleteWorkspaceApi,
     ...options,
     onSuccess: (data, variables, context) => {
+      queryClient.removeQueries({
+        queryKey: workspaceKeys.detail(variables),
+      });
       queryClient.invalidateQueries({
         queryKey: workspaceKeys.userWorkspaces,
       });

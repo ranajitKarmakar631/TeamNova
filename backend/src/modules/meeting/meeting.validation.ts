@@ -1,4 +1,5 @@
 import { z } from "zod";
+import mongoose from "mongoose";
 import {
   ActionItemPriority,
   ActionItemStatus,
@@ -11,15 +12,45 @@ import {
   TopicStatus,
 } from "./meeting.enum";
 
-export const meetingIdSchema = z.string().trim().min(1, "Meeting ID is required");
-export const topicIdSchema = z.string().trim().min(1, "Topic ID is required");
-export const actionItemIdSchema = z.string().trim().min(1, "Action Item ID is required");
+const isHttpUrl = (val: string) => {
+  try {
+    const parsed = new URL(val);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+
+const objectIdSchema = (label: string) =>
+  z.string().trim().refine((val) => mongoose.isValidObjectId(val), `Invalid ${label}`);
+
+export const meetingIdSchema = objectIdSchema("Meeting ID");
+export const topicIdSchema = objectIdSchema("Topic ID");
+export const actionItemIdSchema = objectIdSchema("Action Item ID");
 
 const attachmentSchema = z.object({
-  name: z.string().min(1),
-  url: z.string().min(1),
+  name: z.string().trim().min(1).max(256),
+  url: z
+    .string()
+    .trim()
+    .url("Attachment must be a valid URL")
+    .max(2048)
+    .refine(isHttpUrl, "Attachment URL must use http or https"),
   type: z.string().optional().default(""),
   size: z.number().optional().default(0),
+});
+
+export const calendarMeetingsQuerySchema = z.object({
+  start: z.string().trim().optional(),
+  end: z.string().trim().optional(),
+  filterType: z.string().trim().optional(),
+});
+
+export const resolveAudienceSchema = z.object({
+  audience: z.nativeEnum(MeetingAudience),
+  projectId: z.string().trim().optional().nullable(),
+  teamIds: z.array(z.string().trim()).optional().default([]),
+  customUserIds: z.array(z.string().trim()).optional().default([]),
 });
 
 export const reminderSettingsSchema = z.object({

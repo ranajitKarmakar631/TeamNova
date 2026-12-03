@@ -48,7 +48,10 @@ API.interceptors.response.use(
           return new Promise((resolve, reject) => {
             failedQueue.push({ resolve, reject });
           })
-            .then(() => API(originalRequest))
+            .then(() => {
+              originalRequest._retry = true;
+              return API(originalRequest);
+            })
             .catch((err) => Promise.reject(err));
         }
 
@@ -56,8 +59,9 @@ API.interceptors.response.use(
         isRefreshing = true;
 
         try {
+          const refreshUrl = baseURL ? `${baseURL}/auth/refresh` : "/api/auth/refresh";
           await axios.post(
-            `${baseURL}/auth/refresh`,
+            refreshUrl,
             {},
             { withCredentials: true, timeout: 15000 }
           );

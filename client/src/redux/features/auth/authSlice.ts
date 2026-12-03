@@ -223,13 +223,43 @@ export const authSlice = createSlice({
 
       let permissionsChanged = false;
 
-      if (user !== undefined && (user?._id !== state.user?._id || user?.currentWorkspace?._id !== (state.user?.currentWorkspace as any)?._id)) {
-        state.user = user;
-        permissionsChanged = true;
+      if (user !== undefined) {
+        const userChanged =
+          user?._id !== state.user?._id ||
+          user?.name !== state.user?.name ||
+          user?.email !== state.user?.email ||
+          user?.currentWorkspace?._id !== state.user?.currentWorkspace?._id;
+        if (userChanged) {
+          state.user = user;
+          permissionsChanged = true;
+        }
       }
-      if (workspace !== undefined && workspace?._id !== state.workspace?._id) {
-        state.workspace = workspace;
-        permissionsChanged = true;
+      if (workspace !== undefined) {
+        const prevMemberCount =
+          state.workspace && "members" in state.workspace
+            ? state.workspace.members?.length
+            : 0;
+        const nextMemberCount =
+          workspace && "members" in workspace
+            ? workspace.members?.length
+            : 0;
+        const workspaceChanged =
+          workspace?._id !== state.workspace?._id ||
+          workspace?.name !== state.workspace?.name ||
+          workspace?.description !== state.workspace?.description ||
+          prevMemberCount !== nextMemberCount ||
+          JSON.stringify(
+            workspace && "members" in workspace ? workspace.members : null
+          ) !==
+            JSON.stringify(
+              state.workspace && "members" in state.workspace
+                ? state.workspace.members
+                : null
+            );
+        if (workspaceChanged) {
+          state.workspace = workspace;
+          permissionsChanged = true;
+        }
       }
       if (associations !== undefined) {
         const currentIds = state.associations.map((a) => `${a._id}:${a.role}`).join(",");

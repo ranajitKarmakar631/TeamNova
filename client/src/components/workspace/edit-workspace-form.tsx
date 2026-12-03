@@ -57,7 +57,12 @@ export default function EditWorkspaceForm() {
       data: { ...values },
     };
     mutate(payload, {
-      onSuccess: () => {},
+      onSuccess: () => {
+        toast({
+          title: "Workspace updated",
+          description: "Workspace settings have been saved.",
+        });
+      },
       onError: (error) => {
         toast({
           title: "Error",

@@ -65,8 +65,12 @@ export const TaskComments: React.FC<TaskCommentsProps> = React.memo(({
   useEffect(() => {
     if (!socket || !taskId || !workspaceId) return;
 
-    // Join task discussion room
-    socket.emit("task:join", { taskId, workspaceId });
+    // Join task discussion room (including on socket reconnect)
+    const joinTaskRoom = () => {
+      socket.emit("task:join", { taskId, workspaceId });
+    };
+    joinTaskRoom();
+    socket.on("connect", joinTaskRoom);
 
     const handleCommentCreated = (payload: any) => {
       if (payload.taskId === taskId) {
@@ -119,12 +123,13 @@ export const TaskComments: React.FC<TaskCommentsProps> = React.memo(({
 
     return () => {
       socket.emit("task:leave", { taskId });
+      socket.off("connect", joinTaskRoom);
       socket.off("comment:created", handleCommentCreated);
       socket.off("comment:updated", handleCommentUpdated);
       socket.off("comment:deleted", handleCommentDeleted);
       socket.off("comment:reaction", handleCommentReaction);
     };
-  }, [socket, taskId, workspaceId, queryClient]);
+  }, [socket, taskId, workspaceId, currentUserId, queryClient]);
 
   const handlePostRootComment = useCallback(
     async ({

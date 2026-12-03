@@ -18,16 +18,16 @@ const GoogleOAuthFailure = () => {
         </Link>
         <div className="flex flex-col gap-6"></div>
       </div>
-      <Card>
-        <CardContent>
-          <div style={{ textAlign: "center", marginTop: "50px" }}>
-            <h1>Authentication Failed</h1>
-            <p>We couldn't sign you in with Google. Please try again.</p>
+      <Card className="w-full max-w-sm">
+        <CardContent className="pt-6 text-center space-y-4">
+          <h1 className="text-lg font-semibold">Authentication Failed</h1>
+          <p className="text-sm text-muted-foreground">
+            We couldn&apos;t sign you in with Google. Please try again.
+          </p>
 
-            <Button onClick={() => navigate("/")} style={{ marginTop: "20px" }}>
-              Back to Login
-            </Button>
-          </div>
+          <Button onClick={() => navigate("/sign-in")} className="w-full">
+            Back to Login
+          </Button>
         </CardContent>
       </Card>
     </div>

@@ -24,11 +24,17 @@ const objectIdStringSchema = z
 
 const teamStatusSchema = z.enum(["ACTIVE", "ARCHIVED", "INACTIVE"]);
 
+const teamMemberInputSchema = z.object({
+  userId: objectIdStringSchema.optional(),
+  memberId: objectIdStringSchema.optional(),
+  role: z.enum(["HEAD", "LEAD", "MEMBER"]).optional(),
+});
+
 const createTeamBodySchema = z.object({
   name: z.string().trim().min(1, "Team name is required").max(120),
   description: z.string().trim().max(1000).optional(),
   status: teamStatusSchema.optional(),
-  members: z.array(z.any()).optional(),
+  members: z.array(teamMemberInputSchema).optional(),
 });
 
 const updateTeamBodySchema = z.object({

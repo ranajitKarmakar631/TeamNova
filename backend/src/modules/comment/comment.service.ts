@@ -934,8 +934,21 @@ export const toggleCommentReactionService = async (
  */
 export const reconcileTaskCommentCounters = async (
   workspaceId: string,
-  taskId: string
+  taskId: string,
+  userId?: string
 ): Promise<{ commentCount: number }> => {
+  if (!userId) {
+    throw new UnauthorizedException("Unauthorized.");
+  }
+
+  const { role } = await getMemberRoleInWorkspace(userId, workspaceId);
+  roleGuard(role, [Permissions.TASK_UPDATE, Permissions.WORKSPACE_MANAGE]);
+
+  const taskExists = await TaskModel.exists({ _id: taskId, workspace: workspaceId });
+  if (!taskExists) {
+    throw new NotFoundException("Task not found in this workspace.");
+  }
+
   const actualCommentCount = await CommentModel.countDocuments({
     task: taskId,
     workspace: workspaceId,
@@ -946,28 +959,72 @@ export const reconcileTaskCommentCounters = async (
     commentCount: actualCommentCount,
   });
 
-  // Reconcile parent comments
+  // Reconcile parent comments using single aggregation + bulkWrite (avoids N+1 queries)
   const parents = await CommentModel.find({
     task: taskId,
     workspace: workspaceId,
     parentId: null,
-  }).select("_id");
+  })
+    .select("_id")
+    .lean();
 
-  for (const parent of parents) {
-    const directCount = await CommentModel.countDocuments({
-      parentId: parent._id,
-      isDeleted: false,
-    });
-    const totalCount = await CommentModel.countDocuments({
-      $or: [{ parentId: parent._id }, { rootParentId: parent._id }],
-      isDeleted: false,
-    });
+  if (parents.length > 0) {
+    const parentIds = parents.map((p) => p._id);
 
-    await CommentModel.findByIdAndUpdate(parent._id, {
-      directReplyCount: directCount,
-      totalReplyCount: totalCount,
-      replyCount: totalCount,
-    });
+    const [directCounts, totalCounts] = await Promise.all([
+      CommentModel.aggregate([
+        {
+          $match: {
+            parentId: { $in: parentIds },
+            isDeleted: false,
+          },
+        },
+        { $group: { _id: "$parentId", count: { $sum: 1 } } },
+      ]),
+      CommentModel.aggregate([
+        {
+          $match: {
+            $or: [
+              { parentId: { $in: parentIds } },
+              { rootParentId: { $in: parentIds } },
+            ],
+            isDeleted: false,
+          },
+        },
+        {
+          $project: {
+            rootId: { $ifNull: ["$rootParentId", "$parentId"] },
+          },
+        },
+        { $group: { _id: "$rootId", count: { $sum: 1 } } },
+      ]),
+    ]);
+
+    const directMap = new Map<string, number>(
+      directCounts.map((d) => [String(d._id), Number(d.count)])
+    );
+    const totalMap = new Map<string, number>(
+      totalCounts.map((t) => [String(t._id), Number(t.count)])
+    );
+
+    await CommentModel.bulkWrite(
+      parentIds.map((pid) => {
+        const directCount = directMap.get(String(pid)) ?? 0;
+        const totalCount = totalMap.get(String(pid)) ?? 0;
+        return {
+          updateOne: {
+            filter: { _id: pid },
+            update: {
+              $set: {
+                directReplyCount: directCount,
+                totalReplyCount: totalCount,
+                replyCount: totalCount,
+              },
+            },
+          },
+        };
+      })
+    );
   }
 
   return { commentCount: actualCommentCount };

@@ -144,8 +144,10 @@ export const cancelMeetingReminderJobs = async (
 
 export const closeMeetingReminderQueue = async (): Promise<void> => {
   try {
-    await meetingReminderQueue.close();
-    console.log("[Meeting Reminder Queue] Closed successfully");
+    await Promise.race([
+      meetingReminderQueue.close(),
+      new Promise<void>((resolve) => setTimeout(resolve, 300)),
+    ]);
   } catch (error) {
     console.error("[Meeting Reminder Queue] Failed to close:", error);
   }

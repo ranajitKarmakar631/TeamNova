@@ -8,6 +8,7 @@ import {
   actionItemIdSchema,
   addParticipantsSchema,
   attendanceSchema,
+  calendarMeetingsQuerySchema,
   cancelMeetingSchema,
   convertActionItemToTaskSchema,
   createActionItemSchema,
@@ -17,6 +18,7 @@ import {
   meetingIdSchema,
   reorderTopicsSchema,
   rescheduleMeetingSchema,
+  resolveAudienceSchema,
   reviewTopicSchema,
   rsvpMeetingSchema,
   topicIdSchema,
@@ -118,11 +120,7 @@ export const getCalendarMeetingsController = asyncHandler(
 
     const { role } = await getMemberRoleInWorkspace(userId, workspaceId);
 
-    const { start, end, filterType } = req.query as {
-      start: string;
-      end: string;
-      filterType?: string;
-    };
+    const { start, end, filterType } = calendarMeetingsQuerySchema.parse(req.query);
 
     const data = await getCalendarMeetingsService(
       workspaceId,
@@ -148,7 +146,8 @@ export const resolveAudienceController = asyncHandler(
 
     await getMemberRoleInWorkspace(userId, workspaceId);
 
-    const { audience, projectId, teamIds, customUserIds } = req.body;
+    const { audience, projectId, teamIds, customUserIds } =
+      resolveAudienceSchema.parse(req.body);
 
     const memberIds = await resolveAudienceMembers(
       workspaceId,

@@ -100,8 +100,10 @@ export const addBulkNotificationJob = async (
 
 export const closeNotificationQueue = async (): Promise<void> => {
   try {
-    await notificationQueue.close();
-    console.log("[Notification Queue] Closed successfully");
+    await Promise.race([
+      notificationQueue.close(),
+      new Promise<void>((resolve) => setTimeout(resolve, 300)),
+    ]);
   } catch (error) {
     console.error("[Notification Queue] Failed to close:", error);
   }

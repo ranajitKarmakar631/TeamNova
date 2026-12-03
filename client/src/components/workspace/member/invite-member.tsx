@@ -26,6 +26,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import PermissionsGuard from "@/components/resuable/permission-guard";
+import { ConfirmDialog } from "@/components/resuable/confirm-dialog";
 import { Permissions, WorkspaceRoles } from "@/constant";
 import {
   useCreateEmailInviteMutation,
@@ -76,6 +77,7 @@ export const InviteMember = () => {
   // Dialogs for invite security details
   const [protocolDialogOpen, setProtocolDialogOpen] = useState(false);
   const [directoryDialogOpen, setDirectoryDialogOpen] = useState(false);
+  const [revokeConfirmId, setRevokeConfirmId] = useState<string | null>(null);
 
   // Workspace default invite URL
   const defaultInviteUrl = workspace?.inviteCode
@@ -1028,19 +1030,14 @@ export const InviteMember = () => {
                                   </span>
                                 )}
 
-                                {/* Action button on hover if pending */}
+                                {/* Action button if pending */}
                                 {item.isPending && item.id && (
                                   <button
                                     type="button"
                                     title="Revoke invitation"
                                     disabled={isRevoking}
-                                    onClick={() =>
-                                      revokeInviteAsync({
-                                        workspaceId: workspace?._id || "",
-                                        invitationId: item.id,
-                                      })
-                                    }
-                                    className="opacity-0 group-hover:opacity-100 p-1 text-slate-400 hover:text-rose-600 transition-all rounded"
+                                    onClick={() => setRevokeConfirmId(item.id)}
+                                    className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 p-1 text-slate-400 hover:text-rose-600 transition-all rounded"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
@@ -1179,6 +1176,23 @@ export const InviteMember = () => {
           </div>
         </DialogContent>
       </Dialog>
+      <ConfirmDialog
+        isOpen={Boolean(revokeConfirmId)}
+        isLoading={isRevoking}
+        onClose={() => setRevokeConfirmId(null)}
+        onConfirm={async () => {
+          if (!revokeConfirmId) return;
+          await revokeInviteAsync({
+            workspaceId: workspace?._id || "",
+            invitationId: revokeConfirmId,
+          });
+          setRevokeConfirmId(null);
+        }}
+        title="Revoke invitation"
+        description="Are you sure you want to revoke this invitation? The recipient will no longer be able to use it."
+        confirmText="Revoke"
+        cancelText="Cancel"
+      />
     </div>
   );
 };

@@ -93,7 +93,7 @@ const InviteUser = () => {
                     {(inviteError as { message?: string })?.message ||
                       "This invitation link is invalid, expired, or has been revoked."}
                   </p>
-                  <Link to="/" className="inline-block w-full">
+                  <Link to="/sign-in" className="inline-block w-full">
                     <Button variant="outline" className="w-full">
                       Return to Sign In
                     </Button>
@@ -126,7 +126,7 @@ const InviteUser = () => {
                       </Link>
                       <Link
                         className="flex-1 w-full text-base"
-                        to={`/?returnUrl=${returnUrl}`}
+                        to={`/sign-in?returnUrl=${returnUrl}`}
                       >
                         <Button variant="secondary" className="w-full border">
                           Login

@@ -217,12 +217,13 @@ export const removeReactionController = asyncHandler(
 
 export const reconcileCountersController = asyncHandler(
   async (req: Request, res: Response) => {
+    const userId = req.user?._id?.toString();
     const workspaceId = workspaceIdSchema.parse(
       req.params.workspaceId || req.query.workspaceId
     );
     const taskId = taskIdSchema.parse(req.params.taskId);
 
-    const result = await reconcileTaskCommentCounters(workspaceId, taskId);
+    const result = await reconcileTaskCommentCounters(workspaceId, taskId, userId);
 
     return res.status(HTTPSTATUS.OK).json({
       message: "Counters reconciled successfully",

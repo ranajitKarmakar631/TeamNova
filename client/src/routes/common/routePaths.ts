@@ -1,5 +1,5 @@
 export const isAuthRoute = (pathname: string): boolean => {
-  return Object.values(AUTH_ROUTES).includes(pathname);
+  return Object.values(AUTH_ROUTES).includes(pathname) || pathname === "/login";
 };
 
 export const AUTH_ROUTES = {

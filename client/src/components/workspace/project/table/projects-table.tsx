@@ -1,4 +1,4 @@
-import { FC, useState, useMemo } from "react";
+import { FC, useState, useMemo, useEffect } from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { X, Search, Backpack, UserCheck } from "lucide-react";
@@ -37,13 +37,17 @@ const ProjectsTable = () => {
     [workspaceId, associations]
   );
 
-  const { data, isLoading } = useProjectsQuery({
+  const { data, isLoading, isError } = useProjectsQuery({
     workspaceId,
     keyword: filters.keyword || undefined,
     onlyMyProjects: viewFilter === "MY",
     pageNumber,
     pageSize,
   });
+
+  useEffect(() => {
+    setPageNumber(1);
+  }, [filters.keyword, viewFilter]);
 
   const projects: ProjectType[] = data?.projects || [];
   const totalCount = data?.pagination?.totalCount || 0;
@@ -66,6 +70,11 @@ const ProjectsTable = () => {
 
   return (
     <div className="w-full relative space-y-4">
+      {isError && (
+        <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+          Failed to load projects. Please refresh or try again.
+        </div>
+      )}
       <DataTable
         isLoading={isLoading}
         data={projects}

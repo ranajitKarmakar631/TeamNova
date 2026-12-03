@@ -49,7 +49,11 @@ export function WorkspaceSwitcher() {
         : workspaces[0];
 
       if (workspace) {
-        setActiveWorkspace((prev) => (prev?._id === workspace._id ? prev : workspace));
+        setActiveWorkspace((prev) =>
+          prev?._id === workspace._id && prev?.name === workspace.name
+            ? prev
+            : workspace
+        );
         if (!workspaceId) navigate(`/workspace/${workspace._id}`);
       }
     }
@@ -77,7 +81,7 @@ export function WorkspaceSwitcher() {
             <DropdownMenuTrigger asChild>
               <SidebarMenuButton
                 size="lg"
-                className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground bg-gray-10"
+                className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground bg-muted/50"
               >
                 {activeWorkspace ? (
                   <>
@@ -88,7 +92,9 @@ export function WorkspaceSwitcher() {
                       <span className="truncate font-semibold">
                         {activeWorkspace?.name}
                       </span>
-                      <span className="truncate text-xs">Free</span>
+                      <span className="truncate text-xs text-muted-foreground">
+                        Workspace
+                      </span>
                     </div>
                   </>
                 ) : (

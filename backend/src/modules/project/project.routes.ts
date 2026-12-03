@@ -131,9 +131,5 @@ projectRoutes.delete(
   "/:projectId/workspace/:workspaceId/delete",
   deleteProjectController
 );
-projectRoutes.delete(
-  "/:projectId/workspaces/:workspaceId",
-  deleteProjectController
-);
 
 export default projectRoutes;

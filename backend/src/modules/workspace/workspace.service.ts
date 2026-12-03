@@ -12,6 +12,7 @@ import TeamModel from "../teams/teams.model";
 import AssociationModel from "../association/association.model";
 import WorkspaceInvitation from "../invite/invite.model";
 import CommentModel from "../comment/comment.model";
+import CommentReactionModel from "../comment/comment-reaction.model";
 import NotificationModel from "../notification/notification.model";
 import { getJsonCache, setJsonCache, deleteCache } from "../../redis/redis.service";
 import { REDIS_KEYS, REDIS_TTL } from "../../redis/redis.keys";
@@ -269,30 +270,69 @@ export const removeWorkspaceMemberService = async (
     throw new BadRequestException("Cannot remove the owner of the workspace");
   }
 
-  // 1. Delete member record
-  await MemberModel.findByIdAndDelete(member._id);
+  await runInTransaction(async (session) => {
+    const opts = session ? { session } : undefined;
 
-  // 2. Cascade delete all associations for this member in this workspace
-  await AssociationModel.deleteMany({
-    workspaceId,
-    memberId: member._id,
+    // 1. Delete member record
+    await MemberModel.findByIdAndDelete(member._id, opts);
+
+    // 2. Cascade delete all associations for this member in this workspace
+    await AssociationModel.deleteMany(
+      {
+        workspaceId,
+        memberId: member._id,
+      },
+      opts
+    );
+
+    // 3. Clean up meeting participants, notifications, and comment reactions in this workspace
+    await MeetingParticipantModel.deleteMany(
+      { workspaceId, userId: member.userId },
+      opts
+    );
+    await NotificationModel.deleteMany(
+      { workspace: workspaceId, recipient: member.userId },
+      opts
+    );
+    const workspaceCommentIds = await CommentModel.find(
+      { workspace: workspace._id },
+      "_id",
+      opts
+    ).lean();
+    if (workspaceCommentIds.length > 0) {
+      await CommentReactionModel.deleteMany(
+        {
+          user: member.userId,
+          comment: { $in: workspaceCommentIds.map((c) => c._id) },
+        },
+        opts
+      );
+    }
+
+    // 4. Unassign any tasks in this workspace assigned to this user
+    await TaskModel.updateMany(
+      { workspace: workspaceId, assignedTo: member.userId },
+      { $pull: { assignedTo: member.userId } },
+      opts
+    );
+
+    // 5. Update currentWorkspace if the removed user currently has this workspace active
+    const targetUser = await UserModel.findById(member.userId, null, opts);
+    if (
+      targetUser &&
+      targetUser.currentWorkspace?.toString() === workspaceId.toString()
+    ) {
+      const anotherMembership = await MemberModel.findOne(
+        { userId: member.userId },
+        null,
+        opts
+      );
+      targetUser.currentWorkspace = anotherMembership
+        ? (anotherMembership.workspaceId as any)
+        : null;
+      await targetUser.save(opts);
+    }
   });
-
-  // 3. Unassign any tasks in this workspace assigned to this user
-  await TaskModel.updateMany(
-    { workspace: workspaceId, assignedTo: member.userId },
-    { $pull: { assignedTo: member.userId } }
-  );
-
-  // 4. Update currentWorkspace if the removed user currently has this workspace active
-  const targetUser = await UserModel.findById(member.userId);
-  if (targetUser && targetUser.currentWorkspace?.toString() === workspaceId.toString()) {
-    const anotherMembership = await MemberModel.findOne({ userId: member.userId });
-    targetUser.currentWorkspace = anotherMembership
-      ? (anotherMembership.workspaceId as any)
-      : null;
-    await targetUser.save();
-  }
 
   // Invalidate member role, workspace members list, and user profile/session cache
   await deleteCache(
@@ -368,6 +408,17 @@ export const deleteWorkspaceService = async (
     await ProjectModel.deleteMany({ workspace: workspace._id }, opts);
     await TaskModel.deleteMany({ workspace: workspace._id }, opts);
     await TaskCounterModel.deleteMany({ workspace: workspace._id }, opts);
+    const workspaceComments = await CommentModel.find(
+      { workspace: workspace._id },
+      "_id",
+      opts
+    ).lean();
+    if (workspaceComments.length > 0) {
+      await CommentReactionModel.deleteMany(
+        { comment: { $in: workspaceComments.map((c) => c._id) } },
+        opts
+      );
+    }
     await CommentModel.deleteMany({ workspace: workspace._id }, opts);
     await NotificationModel.deleteMany({ workspace: workspace._id }, opts);
     await TeamModel.deleteMany({ workspaceId: workspace._id }, opts);

@@ -1,8 +1,12 @@
 import { z } from "zod";
+import mongoose from "mongoose";
 import { WorkspaceRoles } from "../../common/enums/association.enum";
 
+const objectIdSchema = (label: string) =>
+  z.string().trim().refine((val) => mongoose.isValidObjectId(val), `Invalid ${label}`);
+
 export const createLinkInviteSchema = z.object({
-  workspaceId: z.string().min(1, "Workspace ID is required"),
+  workspaceId: objectIdSchema("Workspace ID"),
   role: z
     .enum([
       WorkspaceRoles.ADMIN,
@@ -15,7 +19,7 @@ export const createLinkInviteSchema = z.object({
 });
 
 export const createEmailInviteSchema = z.object({
-  workspaceId: z.string().min(1, "Workspace ID is required"),
+  workspaceId: objectIdSchema("Workspace ID"),
   email: z.string().trim().email("Invalid email address"),
   role: z
     .enum([
@@ -36,12 +40,12 @@ export const tokenParamSchema = z.object({
 });
 
 export const workspaceIdParamSchema = z.object({
-  workspaceId: z.string().min(1, "Workspace ID is required"),
+  workspaceId: objectIdSchema("Workspace ID"),
 });
 
 export const revokeInviteParamSchema = z.object({
-  workspaceId: z.string().min(1, "Workspace ID is required"),
-  invitationId: z.string().min(1, "Invitation ID is required"),
+  workspaceId: objectIdSchema("Workspace ID"),
+  invitationId: objectIdSchema("Invitation ID"),
 });
 
 export type CreateLinkInviteInput = z.infer<typeof createLinkInviteSchema>;

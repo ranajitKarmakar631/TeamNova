@@ -15,6 +15,7 @@ import AssociationModel, {
 } from "../association/association.model";
 import MemberModel from "../member/member.model";
 import CommentModel from "../comment/comment.model";
+import CommentReactionModel from "../comment/comment-reaction.model";
 import { resolveMember } from "../association/association.service";
 import { getJsonCache, setJsonCache, deleteCache } from "../../redis/redis.service";
 import { REDIS_KEYS, REDIS_TTL } from "../../redis/redis.keys";
@@ -725,24 +726,31 @@ export const deleteProjectService = async (
   }
 
   await runInTransaction(async (session) => {
-    await project.deleteOne(session ? { session } : undefined);
+    const opts = session ? { session } : undefined;
+    await project.deleteOne(opts);
 
-    await TaskModel.deleteMany(
-      { project: project._id },
-      session ? { session } : undefined
-    );
+    await TaskModel.deleteMany({ project: project._id }, opts);
 
-    await CommentModel.deleteMany(
+    const projectComments = await CommentModel.find(
       { project: project._id },
-      session ? { session } : undefined
-    );
+      "_id",
+      opts
+    ).lean();
+    if (projectComments.length > 0) {
+      await CommentReactionModel.deleteMany(
+        { comment: { $in: projectComments.map((c) => c._id) } },
+        opts
+      );
+    }
+
+    await CommentModel.deleteMany({ project: project._id }, opts);
 
     await AssociationModel.deleteMany(
       {
         scopeType: AssociationScope.PROJECT,
         scopeId: project._id,
       },
-      session ? { session } : undefined
+      opts
     );
   });
 

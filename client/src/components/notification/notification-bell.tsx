@@ -27,10 +27,12 @@ import {
 import { useSocketContext } from "@/context/socket-provider";
 import { NotificationItem } from "./notification-item";
 import useWorkspaceId from "@/hooks/use-workspace-id";
+import { ConfirmDialog } from "@/components/resuable/confirm-dialog";
 import { cn } from "@/lib/utils";
 
 export const NotificationBell: React.FC = () => {
   const [open, setOpen] = useState(false);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [tab, setTab] = useState<"all" | "unread">("all");
   const workspaceId = useWorkspaceId();
 
@@ -49,11 +51,14 @@ export const NotificationBell: React.FC = () => {
       : undefined;
   const unreadCount = countData?.unreadCount ?? wsLiveCount ?? 0;
 
-  const { data, isLoading } = useGetNotificationsQuery({
-    workspaceId: workspaceId || undefined,
-    isRead: tab === "unread" ? false : undefined,
-    limit: 30,
-  });
+  const { data, isLoading, isError } = useGetNotificationsQuery(
+    {
+      workspaceId: workspaceId || undefined,
+      isRead: tab === "unread" ? false : undefined,
+      limit: 30,
+    },
+    { enabled: open }
+  );
 
   const markAsReadMutation = useMarkNotificationAsReadMutation();
   const markAllAsReadMutation = useMarkAllNotificationsAsReadMutation();
@@ -133,7 +138,7 @@ export const NotificationBell: React.FC = () => {
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={handleClearAll}
+                onClick={() => setConfirmClearOpen(true)}
                 disabled={clearAllMutation.isPending}
                 className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive flex items-center gap-1"
                 title="Clear all notifications"
@@ -168,6 +173,11 @@ export const NotificationBell: React.FC = () => {
             <div className="flex flex-col items-center justify-center h-[280px] gap-2 text-muted-foreground">
               <Loader2 className="h-6 w-6 animate-spin text-primary" />
               <p className="text-xs">Loading notifications...</p>
+            </div>
+          ) : isError ? (
+            <div className="flex flex-col items-center justify-center h-[280px] gap-2 text-muted-foreground px-4 text-center">
+              <p className="text-sm font-medium text-destructive">Failed to load notifications</p>
+              <p className="text-xs text-muted-foreground">Please try again in a moment.</p>
             </div>
           ) : notifications.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-[280px] gap-2 text-muted-foreground px-4 text-center">
@@ -219,6 +229,19 @@ export const NotificationBell: React.FC = () => {
           <span className="text-[10px]">Real-time updates</span>
         </div>
       </PopoverContent>
+      <ConfirmDialog
+        isOpen={confirmClearOpen}
+        isLoading={clearAllMutation.isPending}
+        onClose={() => setConfirmClearOpen(false)}
+        onConfirm={() => {
+          handleClearAll();
+          setConfirmClearOpen(false);
+        }}
+        title="Clear all notifications"
+        description="Are you sure you want to delete all notifications? This action cannot be undone."
+        confirmText="Clear all"
+        cancelText="Cancel"
+      />
     </Popover>
   );
 };

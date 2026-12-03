@@ -9,7 +9,7 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "start:workers": "node dist/workers.js",
-    "test": "npm run build && node --test dist/__tests__/*.test.js"
+    "test": "npm run build && node --test --test-force-exit dist/__tests__/*.test.js"
   },
   "keywords": [],
   "author": "",

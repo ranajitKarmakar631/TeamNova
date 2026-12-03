@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { UnauthorizedException } from "../../common/utils/appError";
 import { asyncHandler } from "../../common/middlewares/asyncHandler.middleware";
 import { HTTPSTATUS } from "../../config/http.config";
 import { loginSchema, registerSchema } from "./auth.validation";
@@ -43,8 +44,6 @@ export const loginController = asyncHandler(
   async (req: Request, res: Response) => {
     const body = loginSchema.parse(req.body);
 
-    console.log("this is your inout" , body)
-
     const result = await loginUserService(body, {
       userAgent: req.get("user-agent") ?? null,
       ipAddress: req.ip ?? null,
@@ -63,12 +62,16 @@ export const loginController = asyncHandler(
 
 export const refreshTokenController = asyncHandler(
   async (req: Request, res: Response) => {
-    const refreshToken =
-      req.cookies?.refreshToken ||
-      req.body?.refreshToken ||
-      (req.headers["x-refresh-token"] as string);
+    const rawRefreshToken =
+      req.cookies?.refreshToken ??
+      req.body?.refreshToken ??
+      req.headers["x-refresh-token"];
 
-    const result = await refreshTokenService(refreshToken, {
+    if (typeof rawRefreshToken !== "string" || !rawRefreshToken.trim()) {
+      throw new UnauthorizedException("Invalid or missing refresh token.");
+    }
+
+    const result = await refreshTokenService(rawRefreshToken, {
       userAgent: req.get("user-agent") ?? null,
       ipAddress: req.ip ?? null,
     });

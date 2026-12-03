@@ -128,6 +128,11 @@ export class NotificationService {
         });
         await redis.set(REDIS_KEYS.NOTIFICATION_UNREAD_COUNT(userId), total);
       } else {
+        const pattern = `user:${userId}:notifications:unread:*`;
+        const keys = await redis.keys(pattern);
+        if (keys.length > 0) {
+          await redis.del(...keys);
+        }
         await redis.set(REDIS_KEYS.NOTIFICATION_UNREAD_COUNT(userId), 0);
       }
     } catch (err) {

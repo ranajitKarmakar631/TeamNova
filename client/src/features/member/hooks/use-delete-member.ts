@@ -2,6 +2,7 @@ import { useMutation, useQueryClient, UseMutationOptions } from "@tanstack/react
 import { deleteWorkspaceMemberApi } from "../api/member.api";
 import { memberKeys } from "../member.keys";
 import { workspaceKeys } from "@/features/workspace";
+import { associationKeys } from "@/features/association";
 import { CustomError } from "@/lib/api-error";
 
 export const useDeleteWorkspaceMemberMutation = (
@@ -21,7 +22,13 @@ export const useDeleteWorkspaceMemberMutation = (
         queryKey: memberKeys.workspaceMembers(variables.workspaceId),
       });
       queryClient.invalidateQueries({
+        queryKey: workspaceKeys.detail(variables.workspaceId),
+      });
+      queryClient.invalidateQueries({
         queryKey: workspaceKeys.userWorkspaces,
+      });
+      queryClient.invalidateQueries({
+        queryKey: associationKeys.all,
       });
       options?.onSuccess?.(data, variables, context);
     },

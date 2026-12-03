@@ -37,7 +37,7 @@ export const createTaskController = asyncHandler(
       body
     );
 
-    return res.status(HTTPSTATUS.OK).json({
+    return res.status(HTTPSTATUS.CREATED).json({
       message: "Task created successfully",
       task,
     });

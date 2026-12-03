@@ -1,10 +1,14 @@
 import { z } from "zod";
+import mongoose from "mongoose";
+
+const objectIdSchema = (label: string) =>
+  z.string().trim().refine((val) => mongoose.isValidObjectId(val), `Invalid ${label}`);
 
 export const emojiSchema = z.string().trim().nullable().optional();
 export const nameSchema = z.string().trim().min(1).max(255);
 export const descriptionSchema = z.string().trim().nullable().optional();
 
-export const projectIdSchema = z.string().trim().min(1);
+export const projectIdSchema = objectIdSchema("Project ID");
 
 export const projectMemberSchema = z.object({
   memberId: z.string().trim().optional(),
@@ -43,7 +47,7 @@ export const assignTeamsSchema = z.object({
     .or(z.string().trim().transform((val) => [val])),
 });
 
-export const teamIdParamSchema = z.string().trim().min(1);
+export const teamIdParamSchema = objectIdSchema("Team ID");
 
 export const getProjectMembersQuerySchema = z.object({
   search: z.string().trim().optional(),

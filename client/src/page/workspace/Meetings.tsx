@@ -22,6 +22,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import useWorkspaceId from "@/hooks/use-workspace-id";
+import useDebounce from "@/hooks/use-debounce";
 import { useAuthContext } from "@/context/auth-provider";
 import { Permissions } from "@/constant";
 import {
@@ -44,6 +45,7 @@ export const MeetingsPage = () => {
 
   const [activeTab, setActiveTab] = useState<ViewTab>("dashboard");
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebounce(search, 300);
 
   // Drawer states
   const [isScheduleOpen, setIsScheduleOpen] = useState(false);
@@ -51,9 +53,13 @@ export const MeetingsPage = () => {
 
   // Queries
   const { data: statsData, isLoading: isStatsLoading } = useGetMeetingStatsQuery(workspaceId);
-  const { data: meetingsData, isLoading: isMeetingsLoading } = useGetAllMeetingsQuery({
+  const {
+    data: meetingsData,
+    isLoading: isMeetingsLoading,
+    isError: isMeetingsError,
+  } = useGetAllMeetingsQuery({
     workspaceId,
-    search: search.trim() || undefined,
+    search: debouncedSearch.trim() || undefined,
     myMeetings: activeTab === "my-meetings" ? true : undefined,
   });
 
@@ -231,6 +237,11 @@ export const MeetingsPage = () => {
                       </Button>
                     )}
                   </div>
+                ) : isMeetingsError ? (
+                  <div className="p-8 text-center border border-destructive/30 rounded-xl bg-destructive/5 space-y-2">
+                    <p className="text-sm font-medium text-destructive">Failed to load meetings</p>
+                    <p className="text-xs text-muted-foreground">Please refresh the page or try again.</p>
+                  </div>
                 ) : (
                   meetings.map((m) => {
                     const startDate = new Date(m.startAt);
@@ -331,7 +342,11 @@ export const MeetingsPage = () => {
                                 View Details & Agenda
                               </DropdownMenuItem>
                               {m.meetingLink && (
-                                <DropdownMenuItem onClick={() => window.open(m.meetingLink, "_blank")}>
+                                <DropdownMenuItem
+                                  onClick={() =>
+                                    window.open(m.meetingLink, "_blank", "noopener,noreferrer")
+                                  }
+                                >
                                   <Video className="w-3.5 h-3.5 mr-1 text-primary" />
                                   Join Video Meeting
                                 </DropdownMenuItem>

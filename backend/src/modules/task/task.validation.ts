@@ -1,4 +1,5 @@
 import { z } from "zod";
+import mongoose from "mongoose";
 import { TaskPriorityEnum, TaskStatusEnum } from "./task.enum";
 
 export const titleSchema = z.string().trim().min(1).max(255);
@@ -35,7 +36,10 @@ export const dueDateSchema = z
 
 export const teamIdSchema = z.string().trim().min(1).nullable().optional();
 
-export const taskIdSchema = z.string().trim().min(1);
+export const taskIdSchema = z
+  .string()
+  .trim()
+  .refine((val) => mongoose.isValidObjectId(val), "Invalid Task ID");
 
 export const createTaskSchema = z.object({
   title: titleSchema,

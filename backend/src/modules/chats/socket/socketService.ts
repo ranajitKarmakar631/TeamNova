@@ -3,6 +3,8 @@ import type { Server, Socket } from "socket.io";
 import type Redis from "ioredis";
 import { registerNotificationSocketEvents } from "../../notification/notification.socket";
 import MemberModel from "../../member/member.model";
+import { getMemberRoleInWorkspace } from "../../member/member.service";
+import { assertProjectReadAccess } from "../../project/project.service";
 import TaskModel from "../../task/task.model";
 import Chat from "../chats/chat.model";
 import { REDIS_KEYS } from "../../../redis/redis.keys";
@@ -112,14 +114,36 @@ export default class SocketService {
     socket.on("task:join", async (payload: { taskId: string; workspaceId: string }) => {
       try {
         if (!payload?.taskId || !payload?.workspaceId) return;
-        if (!socket.data?.workspaceIds?.includes(payload.workspaceId)) return;
-        const taskExists = await TaskModel.exists({
+        if (
+          !mongoose.isValidObjectId(payload.taskId) ||
+          !mongoose.isValidObjectId(payload.workspaceId)
+        ) {
+          return;
+        }
+        const userId = socket.data?.userId;
+        if (!userId) return;
+
+        // Verify live workspace membership (prevents stale socket.data after removal)
+        const { role } = await getMemberRoleInWorkspace(userId, payload.workspaceId);
+        const task = await TaskModel.findOne({
           _id: payload.taskId,
           workspace: payload.workspaceId,
-        });
-        if (taskExists) {
-          await socket.join(`task:${payload.taskId}`);
+        })
+          .select("project")
+          .lean();
+
+        if (!task) return;
+
+        if (task.project) {
+          await assertProjectReadAccess(
+            payload.workspaceId,
+            task.project.toString(),
+            userId,
+            role
+          );
         }
+
+        await socket.join(`task:${payload.taskId}`);
       } catch (err: any) {
         logger.debug("[Socket] task:join error: " + err.message);
       }
