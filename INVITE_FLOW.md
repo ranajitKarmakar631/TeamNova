@@ -1,4 +1,4 @@
-# Workspace Invite Flow Architecture & Implementation Guide
+![alt text](image.png)# Workspace Invite Flow Architecture & Implementation Guide
 
 This document explains in detail how the workspace invitation system works in this project (both the **currently implemented link-based invite flow** and the **direct email invite flow** using `nodemailer`).
 
