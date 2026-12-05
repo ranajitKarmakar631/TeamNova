@@ -31,6 +31,10 @@ export const REDIS_KEYS = {
   // --- Invites ---
   INVITE_DETAILS: (tokenHash: string) => `invite:details:${tokenHash}`,
 
+  // --- Mail Idempotency ---
+  MAIL_SENT: (keyHash: string) => `mail:sent:${keyHash}`,
+  MAIL_LOCK: (keyHash: string) => `mail:lock:${keyHash}`,
+
   // --- Sockets & Real-time (Existing) ---
   ONLINE_USERS: "online:users",
   USER_SOCKETS: (userId: string) => `user:${userId}:sockets`,

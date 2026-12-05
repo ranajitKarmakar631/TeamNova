@@ -44,6 +44,14 @@ import {
   startOutboxDispatcher,
   stopOutboxDispatcher,
 } from "./modules/outbox";
+import {
+  closeMailQueue,
+  closeMailWorker,
+  initMailWorker,
+  resetMailTransporter,
+  startMailOutboxSweeper,
+  stopMailOutboxSweeper,
+} from "./modules/mail";
 
 import { redis } from "./redis/redis.service";
 import { closeSocket, initSocket } from "./modules/chats/socket/socket.instance";
@@ -202,6 +210,8 @@ const startServer = async (): Promise<void> => {
     if (process.env.RUN_IN_PROCESS_WORKERS !== "false") {
       initNotificationWorker();
       initMeetingWorker();
+      initMailWorker();
+      startMailOutboxSweeper();
       startOutboxDispatcher();
     }
 
@@ -236,11 +246,18 @@ const gracefulShutdown = async (signal: string): Promise<void> => {
     }
 
     stopOutboxDispatcher();
-    await Promise.allSettled([closeMeetingWorker(), closeNotificationWorker()]);
+    stopMailOutboxSweeper();
+    await Promise.allSettled([
+      closeMeetingWorker(),
+      closeNotificationWorker(),
+      closeMailWorker(),
+    ]);
     await Promise.allSettled([
       closeMeetingReminderQueue(),
       closeNotificationQueue(),
+      closeMailQueue(),
     ]);
+    resetMailTransporter();
     await redis.quit().catch(() => undefined);
     await disconnectDatabase();
     process.exit(0);

@@ -20,6 +20,14 @@ import {
   startOutboxDispatcher,
   stopOutboxDispatcher,
 } from "./modules/outbox";
+import {
+  closeMailQueue,
+  closeMailWorker,
+  initMailWorker,
+  resetMailTransporter,
+  startMailOutboxSweeper,
+  stopMailOutboxSweeper,
+} from "./modules/mail";
 
 /**
  * Standalone BullMQ worker process entrypoint so background jobs can scale
@@ -35,6 +43,8 @@ async function startWorkers(): Promise<void> {
   getSocketEmitter();
   initNotificationWorker();
   initMeetingWorker();
+  initMailWorker();
+  startMailOutboxSweeper();
   startOutboxDispatcher();
   logger.info("workers_started");
 }
@@ -42,13 +52,20 @@ async function startWorkers(): Promise<void> {
 async function shutdownWorkers(signal: string): Promise<void> {
   logger.info("workers_shutting_down", { signal });
   stopOutboxDispatcher();
+  stopMailOutboxSweeper();
   closeSocketEmitter();
   try {
-    await Promise.allSettled([closeMeetingWorker(), closeNotificationWorker()]);
+    await Promise.allSettled([
+      closeMeetingWorker(),
+      closeNotificationWorker(),
+      closeMailWorker(),
+    ]);
     await Promise.allSettled([
       closeMeetingReminderQueue(),
       closeNotificationQueue(),
+      closeMailQueue(),
     ]);
+    resetMailTransporter();
     await redis.quit().catch(() => undefined);
     await disconnectDatabase();
     process.exit(0);

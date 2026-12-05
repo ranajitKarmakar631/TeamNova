@@ -9,7 +9,8 @@ import UserModel from "../user/user.model";
 import MemberModel from "../member/member.model";
 import RoleModel from "../member/role-permission.model";
 import { config } from "../../config/app.config";
-import { sendInvitationEmail } from "../../config/sendMail";
+import { mailService } from "../mail";
+import { logger } from "../../common/utils/logger";
 import {
   BadRequestException,
   NotFoundException,
@@ -166,16 +167,32 @@ export const createWorkspaceEmailInviteService = async (
   const inviterName = inviter?.name || "A workspace team member";
 
   try {
-    await sendInvitationEmail({
+    await mailService.queueMail({
       to: normalizedEmail,
-      inviterName,
-      workspaceName: workspace.name,
-      role: invitation.role,
-      inviteUrl,
-      expiresInDays,
+      template: {
+        name: "WORKSPACE_INVITATION",
+        data: {
+          inviterName,
+          workspaceName: workspace.name,
+          role: invitation.role,
+          inviteUrl,
+          expiresInDays,
+        },
+      },
+      priority: "high",
+      idempotencyKey: `invite:${invitation._id.toString()}`,
+      metadata: {
+        category: "workspace-invitation",
+        workspaceId,
+        entityId: invitation._id.toString(),
+      },
     });
   } catch (error) {
-    console.error("Failed to send invitation email:", error);
+    logger.error("invite_email_dispatch_failed", {
+      invitationId: invitation._id.toString(),
+      workspaceId,
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
 
   const safeInvitation = invitation.toObject();
@@ -329,18 +346,31 @@ export const createBulkWorkspaceEmailInviteService = async (
     prepared.map((p) => p.doc)
   );
 
-  // Dispatch emails concurrently within this single bulk request
-  const emailResults = await Promise.allSettled(
-    prepared.map((p) => {
+  // Enqueue invitation emails in bulk with per-invitation idempotency keys
+  const emailResults = await mailService.queueBulkMail(
+    prepared.map((p, idx) => {
       const inviteUrl = `${config.FRONTEND_ORIGIN}/invite/workspace/${p.rawToken}/join`;
-      return sendInvitationEmail({
+      const invitationId = createdDocs[idx]._id.toString();
+      return {
         to: p.email,
-        inviterName,
-        workspaceName: workspace.name,
-        role,
-        inviteUrl,
-        expiresInDays,
-      });
+        template: {
+          name: "WORKSPACE_INVITATION" as const,
+          data: {
+            inviterName,
+            workspaceName: workspace.name,
+            role,
+            inviteUrl,
+            expiresInDays,
+          },
+        },
+        priority: "high" as const,
+        idempotencyKey: `invite:${invitationId}`,
+        metadata: {
+          category: "workspace-invitation-bulk",
+          workspaceId,
+          entityId: invitationId,
+        },
+      };
     })
   );
 
@@ -349,15 +379,12 @@ export const createBulkWorkspaceEmailInviteService = async (
 
   emailResults.forEach((res, idx) => {
     const targetEmail = prepared[idx].email;
-    if (res.status === "fulfilled") {
+    if (res.status !== "FAILED" && res.status !== "DEAD_LETTER") {
       sent.push(targetEmail);
     } else {
       failed.push({
         email: targetEmail,
-        reason:
-          res.reason instanceof Error
-            ? res.reason.message
-            : "Failed to send email",
+        reason: res.error || "Failed to enqueue email",
       });
     }
   });

@@ -26,7 +26,7 @@ import {
   sendAllNotificationsReadViaSocket,
   sendNotificationDeletedViaSocket,
 } from "./notification.socket";
-import { sendEmail, escapeHtml } from "../../config/sendMail";
+import { mailService } from "../mail";
 import { deleteCachePattern, redis } from "../../redis/redis.service";
 import { GetNotificationsQuery } from "./notification.validation";
 import { REDIS_KEYS } from "../../redis/redis.keys";
@@ -244,32 +244,36 @@ export class NotificationService {
     sendNotificationViaSocket(data.recipient, payload);
     sendUnreadCountViaSocket(data.recipient, unreadCount, wsIdStr);
 
-    // Optional email delivery
+    // Optional email delivery via reliable idempotent mail queue
     if (data.sendEmail || data.priority === NotificationPriorityEnum.URGENT) {
       try {
-        const user = await UserModel.findById(data.recipient);
+        const user = await UserModel.findById(data.recipient).select("email").lean();
         if (user?.email) {
-          const safeTitle = escapeHtml(data.title);
-          const safeMessage = escapeHtml(data.message);
-          await sendEmail({
+          await mailService.queueMail({
             to: user.email,
-            subject: `[TaskNova] ${data.title}`,
-            text: data.message,
-            html: `
-              <div style="font-family: sans-serif; padding: 20px; line-height: 1.5; color: #333;">
-                <h2 style="color: #4f46e5;">${safeTitle}</h2>
-                <p>${safeMessage}</p>
-                <hr style="border: 0; border-top: 1px solid #eee; margin: 20px 0;" />
-                <p style="font-size: 12px; color: #777;">
-                  You received this notification from your TaskNova workspace.
-                </p>
-              </div>
-            `,
+            template: {
+              name: "NOTIFICATION",
+              data: {
+                title: data.title,
+                message: data.message,
+              },
+            },
+            priority:
+              data.priority === NotificationPriorityEnum.URGENT
+                ? "high"
+                : "normal",
+            idempotencyKey: `notification:${String(notification._id)}`,
+            metadata: {
+              category: "notification",
+              workspaceId: wsIdStr || undefined,
+              userId: data.recipient,
+              entityId: String(notification._id),
+            },
           });
         }
       } catch (err) {
         console.warn(
-          `[Notification Worker] Failed to send email to user ${data.recipient}:`,
+          `[Notification Worker] Failed to enqueue email to user ${data.recipient}:`,
           (err as Error).message
         );
       }
