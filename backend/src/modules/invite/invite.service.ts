@@ -20,6 +20,7 @@ import {
   WorkspaceRoleType,
 } from "../../common/enums/association.enum";
 import {
+  CreateBulkEmailInviteInput,
   CreateEmailInviteInput,
   CreateLinkInviteInput,
 } from "./invite.validation";
@@ -184,6 +185,200 @@ export const createWorkspaceEmailInviteService = async (
     invitation: safeInvitation,
     token: rawToken,
     inviteUrl,
+  };
+};
+
+export const createBulkWorkspaceEmailInviteService = async (
+  workspaceId: string,
+  userId: string,
+  data: CreateBulkEmailInviteInput
+) => {
+  const workspace = await WorkspaceModel.findById(workspaceId);
+  if (!workspace) {
+    throw new NotFoundException("Workspace not found");
+  }
+
+  const role = (data.role || WorkspaceRoles.EMPLOYEE) as InvitationRoleType;
+  if (
+    ![
+      WorkspaceRoles.ADMIN,
+      WorkspaceRoles.MANAGER,
+      WorkspaceRoles.EMPLOYEE,
+    ].includes(role)
+  ) {
+    throw new BadRequestException("Invalid invitation role");
+  }
+
+  const uniqueEmails = Array.from(
+    new Set(data.emails.map((e) => e.toLowerCase().trim()).filter(Boolean))
+  );
+
+  // Batch-lookup existing users and workspace members (no N+1 queries)
+  const existingUsers = await UserModel.find({ email: { $in: uniqueEmails } })
+    .select("_id email")
+    .lean();
+  const userByEmail = new Map(
+    existingUsers.map((u) => [u.email.toLowerCase(), u])
+  );
+
+  const existingUserIds = existingUsers.map((u) => u._id);
+  const existingMembers =
+    existingUserIds.length > 0
+      ? await MemberModel.find({
+          workspaceId,
+          userId: { $in: existingUserIds },
+        })
+          .select("userId")
+          .lean()
+      : [];
+  const memberUserIds = new Set(
+    existingMembers.map((m) => m.userId.toString())
+  );
+
+  const skipped: Array<{ email: string; reason: string }> = [];
+  const eligibleEmails: string[] = [];
+
+  for (const email of uniqueEmails) {
+    const existingUser = userByEmail.get(email);
+    if (existingUser) {
+      if (existingUser._id.toString() === userId.toString()) {
+        skipped.push({
+          email,
+          reason: "You cannot invite yourself to the workspace",
+        });
+        continue;
+      }
+      if (memberUserIds.has(existingUser._id.toString())) {
+        skipped.push({
+          email,
+          reason: "User is already a member of this workspace",
+        });
+        continue;
+      }
+    }
+    eligibleEmails.push(email);
+  }
+
+  if (eligibleEmails.length === 0) {
+    return {
+      invitations: [],
+      sent: [] as string[],
+      skipped,
+      failed: [] as Array<{ email: string; reason: string }>,
+      summary: {
+        total: uniqueEmails.length,
+        sent: 0,
+        skipped: skipped.length,
+        failed: 0,
+      },
+    };
+  }
+
+  // Batch-revoke stale pending invitations for eligible emails
+  const staleInvites = await WorkspaceInvitation.find({
+    workspaceId,
+    email: { $in: eligibleEmails },
+    status: "PENDING",
+  }).select("+tokenHash");
+
+  if (staleInvites.length > 0) {
+    await WorkspaceInvitation.updateMany(
+      {
+        workspaceId,
+        email: { $in: eligibleEmails },
+        status: "PENDING",
+      },
+      { status: "REVOKED" }
+    );
+    const cacheKeys = staleInvites
+      .map((inv) => inv.tokenHash)
+      .filter(Boolean)
+      .map((hash) => REDIS_KEYS.INVITE_DETAILS(hash));
+    if (cacheKeys.length > 0) {
+      await deleteCache(...cacheKeys);
+    }
+  }
+
+  const expiresInDays = Number(data.expiresInDays) || 7;
+  const expiresAt = new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000);
+  const inviter = await UserModel.findById(userId).select("name").lean();
+  const inviterName = inviter?.name || "A workspace team member";
+
+  const prepared = eligibleEmails.map((email) => {
+    const rawToken = generateRawToken();
+    const tokenHash = hashToken(rawToken);
+    return {
+      email,
+      rawToken,
+      doc: {
+        workspaceId: new Types.ObjectId(workspaceId),
+        invitedBy: new Types.ObjectId(userId),
+        method: "EMAIL" as const,
+        email,
+        tokenHash,
+        role,
+        status: "PENDING" as const,
+        expiresAt,
+        maxUses: 1,
+        usedCount: 0,
+      },
+    };
+  });
+
+  const createdDocs = await WorkspaceInvitation.insertMany(
+    prepared.map((p) => p.doc)
+  );
+
+  // Dispatch emails concurrently within this single bulk request
+  const emailResults = await Promise.allSettled(
+    prepared.map((p) => {
+      const inviteUrl = `${config.FRONTEND_ORIGIN}/invite/workspace/${p.rawToken}/join`;
+      return sendInvitationEmail({
+        to: p.email,
+        inviterName,
+        workspaceName: workspace.name,
+        role,
+        inviteUrl,
+        expiresInDays,
+      });
+    })
+  );
+
+  const sent: string[] = [];
+  const failed: Array<{ email: string; reason: string }> = [];
+
+  emailResults.forEach((res, idx) => {
+    const targetEmail = prepared[idx].email;
+    if (res.status === "fulfilled") {
+      sent.push(targetEmail);
+    } else {
+      failed.push({
+        email: targetEmail,
+        reason:
+          res.reason instanceof Error
+            ? res.reason.message
+            : "Failed to send email",
+      });
+    }
+  });
+
+  const safeInvitations = createdDocs.map((doc) => {
+    const obj = doc.toObject();
+    delete (obj as any).tokenHash;
+    return obj;
+  });
+
+  return {
+    invitations: safeInvitations,
+    sent,
+    skipped,
+    failed,
+    summary: {
+      total: uniqueEmails.length,
+      sent: sent.length,
+      skipped: skipped.length,
+      failed: failed.length,
+    },
   };
 };
 

@@ -102,7 +102,7 @@ const SignIn = () => {
           to="/"
           className="flex items-center gap-2 self-center font-medium"
         >
-          <Logo />
+          <Logo asLink={false} />
           TaskNova
         </Link>
         <div className="flex flex-col gap-6">

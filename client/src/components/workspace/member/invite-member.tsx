@@ -29,6 +29,7 @@ import PermissionsGuard from "@/components/resuable/permission-guard";
 import { ConfirmDialog } from "@/components/resuable/confirm-dialog";
 import { Permissions, WorkspaceRoles } from "@/constant";
 import {
+  useCreateBulkEmailInviteMutation,
   useCreateEmailInviteMutation,
   useCreateLinkInviteMutation,
   useRevokeInvitationMutation,
@@ -97,8 +98,15 @@ export const InviteMember = () => {
   );
 
   // Mutations
-  const { mutateAsync: sendEmailInviteAsync, isPending: isSendingEmail } =
+  const { mutateAsync: sendEmailInviteAsync, isPending: isSendingSingleEmail } =
     useCreateEmailInviteMutation();
+
+  const {
+    mutateAsync: sendBulkEmailInviteAsync,
+    isPending: isSendingBulkEmail,
+  } = useCreateBulkEmailInviteMutation();
+
+  const isSendingEmail = isSendingSingleEmail || isSendingBulkEmail;
 
   const { mutateAsync: generateLinkAsync, isPending: isGeneratingLink } =
     useCreateLinkInviteMutation();
@@ -280,47 +288,79 @@ export const InviteMember = () => {
       return;
     }
 
-    const results = await Promise.allSettled(
-      finalRecipients.map((email) =>
-        sendEmailInviteAsync({
+    if (finalRecipients.length === 1) {
+      try {
+        await sendEmailInviteAsync({
           workspaceId: workspace._id,
-          email,
+          email: finalRecipients[0],
           role: selectedRole,
           expiresInDays: Number(selectedLifespan),
-        })
-      )
-    );
-
-    const succeeded: string[] = [];
-    const failed: string[] = [];
-
-    results.forEach((res, index) => {
-      const targetEmail = finalRecipients[index];
-      if (res.status === "fulfilled") {
-        succeeded.push(targetEmail);
-      } else {
-        failed.push(targetEmail);
+        });
+        toast({
+          title: "Dispatched 1 invitation!",
+          description: `Sent verification token to ${finalRecipients[0]}`,
+          variant: "success",
+        });
+        setRecipients([]);
+        refetchInvitations();
+      } catch (err: any) {
+        toast({
+          title: "Failed for 1 recipient",
+          description: err?.message || finalRecipients[0],
+          variant: "destructive",
+        });
       }
-    });
-
-    if (succeeded.length > 0) {
-      toast({
-        title: `Dispatched ${succeeded.length} invitation${
-          succeeded.length > 1 ? "s" : ""
-        }!`,
-        description: `Sent verification tokens to ${succeeded.join(", ")}`,
-        variant: "success",
-      });
-      setRecipients((prev) => prev.filter((r) => failed.includes(r)));
-      refetchInvitations();
+      return;
     }
 
-    if (failed.length > 0) {
+    // Bulk multi-recipient dispatch in a single API request
+    try {
+      const bulkRes = await sendBulkEmailInviteAsync({
+        workspaceId: workspace._id,
+        emails: finalRecipients,
+        role: selectedRole,
+        expiresInDays: Number(selectedLifespan),
+      });
+
+      const failedEmails = bulkRes.failed.map((f) => f.email);
+
+      if (bulkRes.sent.length > 0) {
+        toast({
+          title: `Dispatched ${bulkRes.sent.length} invitation${
+            bulkRes.sent.length > 1 ? "s" : ""
+          }!`,
+          description: `Sent verification tokens to ${bulkRes.sent.join(", ")}`,
+          variant: "success",
+        });
+        refetchInvitations();
+      }
+
+      if (bulkRes.skipped.length > 0) {
+        toast({
+          title: `Skipped ${bulkRes.skipped.length} recipient${
+            bulkRes.skipped.length > 1 ? "s" : ""
+          }`,
+          description: bulkRes.skipped
+            .map((s) => `${s.email} (${s.reason})`)
+            .join(", "),
+        });
+      }
+
+      if (bulkRes.failed.length > 0) {
+        toast({
+          title: `Failed for ${bulkRes.failed.length} recipient${
+            bulkRes.failed.length > 1 ? "s" : ""
+          }`,
+          description: failedEmails.join(", "),
+          variant: "destructive",
+        });
+      }
+
+      setRecipients((prev) => prev.filter((r) => failedEmails.includes(r)));
+    } catch (err: any) {
       toast({
-        title: `Failed for ${failed.length} recipient${
-          failed.length > 1 ? "s" : ""
-        }`,
-        description: failed.join(", "),
+        title: "Bulk invitation failed",
+        description: err?.message || "Could not dispatch bulk invitations",
         variant: "destructive",
       });
     }

@@ -6,12 +6,15 @@ import {
   UseQueryOptions,
 } from "@tanstack/react-query";
 import {
+  createBulkEmailInviteApi,
   createEmailInviteApi,
   createLinkInviteApi,
   getWorkspaceInvitationsApi,
   revokeInvitationApi,
 } from "../api/workspace.api";
 import {
+  BulkEmailInviteResponseType,
+  CreateBulkEmailInvitePayloadType,
   CreateEmailInvitePayloadType,
   CreateInviteResponseType,
   CreateLinkInvitePayloadType,
@@ -65,6 +68,27 @@ export const useCreateEmailInviteMutation = (
 
   return useMutation({
     mutationFn: createEmailInviteApi,
+    ...options,
+    onSuccess: (data, variables, context) => {
+      queryClient.invalidateQueries({
+        queryKey: workspaceKeys.invitations(variables.workspaceId),
+      });
+      options?.onSuccess?.(data, variables, context);
+    },
+  });
+};
+
+export const useCreateBulkEmailInviteMutation = (
+  options?: UseMutationOptions<
+    BulkEmailInviteResponseType,
+    CustomError,
+    CreateBulkEmailInvitePayloadType
+  >
+) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: createBulkEmailInviteApi,
     ...options,
     onSuccess: (data, variables, context) => {
       queryClient.invalidateQueries({

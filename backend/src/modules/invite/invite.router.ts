@@ -2,6 +2,7 @@ import { Router } from "express";
 import isAuthenticated from "../../common/middlewares/isAuthenticated.middleware";
 import {
   acceptInviteController,
+  createWorkspaceBulkEmailController,
   createWorkspaceEmailController,
   createWorkspaceLinkController,
   getInviteDetailsController,
@@ -38,6 +39,22 @@ inviteRouter.post(
   "/workspaces/:workspaceId/email",
   isAuthenticated,
   createWorkspaceEmailController
+);
+
+inviteRouter.post(
+  "/bulk-email",
+  isAuthenticated,
+  createWorkspaceBulkEmailController
+);
+inviteRouter.post(
+  "/workspace/:workspaceId/bulk-email",
+  isAuthenticated,
+  createWorkspaceBulkEmailController
+);
+inviteRouter.post(
+  "/workspaces/:workspaceId/bulk-email",
+  isAuthenticated,
+  createWorkspaceBulkEmailController
 );
 
 inviteRouter.post("/accept", isAuthenticated, acceptInviteController);

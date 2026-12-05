@@ -3,6 +3,8 @@ import {
   AcceptInviteResponseType,
   AllWorkspaceResponseType,
   AnalyticsResponseType,
+  BulkEmailInviteResponseType,
+  CreateBulkEmailInvitePayloadType,
   CreateEmailInvitePayloadType,
   CreateInviteResponseType,
   CreateLinkInvitePayloadType,
@@ -80,6 +82,20 @@ export const createEmailInviteApi = async (
   const response = await API.post(
     `/invite/workspace/${data.workspaceId}/email`,
     data
+  );
+  return response.data;
+};
+
+export const createBulkEmailInviteApi = async (
+  data: CreateBulkEmailInvitePayloadType
+): Promise<BulkEmailInviteResponseType> => {
+  const response = await API.post(
+    `/invite/workspace/${data.workspaceId}/bulk-email`,
+    {
+      emails: data.emails,
+      role: data.role,
+      expiresInDays: data.expiresInDays,
+    }
   );
   return response.data;
 };

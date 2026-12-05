@@ -80,6 +80,27 @@ export type CreateEmailInvitePayloadType = {
   expiresInDays?: number;
 };
 
+export type CreateBulkEmailInvitePayloadType = {
+  workspaceId: string;
+  emails: string[];
+  role?: string;
+  expiresInDays?: number;
+};
+
+export type BulkEmailInviteResponseType = {
+  message: string;
+  invitations: any[];
+  sent: string[];
+  skipped: Array<{ email: string; reason: string }>;
+  failed: Array<{ email: string; reason: string }>;
+  summary: {
+    total: number;
+    sent: number;
+    skipped: number;
+    failed: number;
+  };
+};
+
 export type CreateInviteResponseType = {
   message: string;
   invitation: any;

@@ -11,12 +11,9 @@ export const useAuthUserQuery = (
     queryKey: authKeys.authUser,
     queryFn: getCurrentUserApi,
     staleTime: 5 * 60 * 1000, // 5 minutes
-    retry: (failureCount, error: any) => {
-      if (
-        error?.response?.status === 401 ||
-        error?.status === 401 ||
-        error?.statusCode === 401
-      ) {
+    retry: (failureCount, error: CustomError) => {
+      const status = error?.response?.status;
+      if (!error?.response || status === 401) {
         return false;
       }
       return failureCount < 2;

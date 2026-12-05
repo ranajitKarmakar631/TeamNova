@@ -167,9 +167,6 @@ async function processCommentCreatedEvent(event: OutboxEventDocument): Promise<v
   }
 }
 
-/**
- * Handle COMMENT_UPDATED outbox dispatch
- */
 async function processCommentUpdatedEvent(event: OutboxEventDocument): Promise<void> {
   const { comment, taskId, workspaceId } = event.payload;
   try {

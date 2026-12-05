@@ -18,6 +18,7 @@ import { projectIdSchema, teamIdParamSchema } from "../modules/project/project.v
 import { taskIdSchema } from "../modules/task/task.validation";
 import { workspaceIdSchema, changeRoleSchema } from "../modules/workspace/workspace.validation";
 import {
+  createBulkEmailInviteSchema,
   createLinkInviteSchema,
   revokeInviteParamSchema,
 } from "../modules/invite/invite.validation";
@@ -120,6 +121,34 @@ describe("Security Hardening & Input Validation Suite", () => {
     assert.equal(
       resolveAudienceSchema.safeParse({
         audience: "INVALID_AUDIENCE",
+      }).success,
+      false
+    );
+  });
+
+  test("createBulkEmailInviteSchema validates email arrays and rejects empty/oversized/invalid batches", () => {
+    assert.equal(
+      createBulkEmailInviteSchema.safeParse({
+        workspaceId: validId,
+        emails: ["a@acme.com", "b@acme.com"],
+        role: "EMPLOYEE",
+        expiresInDays: 7,
+      }).success,
+      true
+    );
+
+    assert.equal(
+      createBulkEmailInviteSchema.safeParse({
+        workspaceId: validId,
+        emails: [],
+      }).success,
+      false
+    );
+
+    assert.equal(
+      createBulkEmailInviteSchema.safeParse({
+        workspaceId: validId,
+        emails: ["valid@acme.com", "not-an-email"],
       }).success,
       false
     );

@@ -5,9 +5,13 @@ import {
   Layers,
   X,
   Loader2,
+  Link2,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { useCreateWorkspaceMutation } from "@/features/workspace";
+import {
+  useCreateWorkspaceMutation,
+  useJoinWorkspaceMutation,
+} from "@/features/workspace";
 import { toast } from "@/hooks/use-toast";
 
 // UI Components from @/components/ui
@@ -17,7 +21,18 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/features/auth";
+
+function extractInviteCodeOrToken(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const match = trimmed.match(/\/invite\/workspace\/([^/?#]+)/i);
+  if (match?.[1]) {
+    return decodeURIComponent(match[1]);
+  }
+  return trimmed;
+}
 
 export interface AddWorkspaceFormData {
   name: string;
@@ -60,6 +75,46 @@ export default function AddWorkspace({
 
   const [logo, setLogo] = useState<File | null>(null);
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
+  const [onboardingTab, setOnboardingTab] = useState<"create" | "join">("create");
+  const [inviteLinkInput, setInviteLinkInput] = useState("");
+
+  const { mutate: joinWorkspace, isPending: isJoining } = useJoinWorkspaceMutation({
+    onSuccess: (data) => {
+      toast({
+        title: "Joined workspace!",
+        description: "You are now a member of the workspace.",
+      });
+      if (onClose) {
+        onClose();
+      }
+      navigate(`/workspace/${data.workspaceId}`);
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Could not join workspace",
+        description:
+          error?.response?.data?.message ||
+          error?.message ||
+          "Invalid or expired invite link.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleJoinByLink = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isJoining) return;
+    const tokenOrCode = extractInviteCodeOrToken(inviteLinkInput);
+    if (!tokenOrCode) {
+      toast({
+        title: "Invite link required",
+        description: "Please paste an invite link or workspace invite code.",
+        variant: "destructive",
+      });
+      return;
+    }
+    joinWorkspace(tokenOrCode);
+  };
 
   const { mutate, isPending } = useCreateWorkspaceMutation({
     onSuccess: (data) => {
@@ -377,6 +432,58 @@ export default function AddWorkspace({
     </form>
   );
 
+  const JoinFormContent = (
+    <form onSubmit={handleJoinByLink} className="space-y-5">
+      <div className="space-y-2">
+        <Label htmlFor="invite-link">
+          Invite Link or Code <span className="text-destructive">*</span>
+        </Label>
+        <div className="relative">
+          <Link2 className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Input
+            id="invite-link"
+            type="text"
+            value={inviteLinkInput}
+            onChange={(e) => setInviteLinkInput(e.target.value)}
+            placeholder="https://.../invite/workspace/.../join or invite code"
+            className="pl-9"
+            required
+          />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Paste the invitation URL or code shared by your workspace administrator.
+        </p>
+      </div>
+
+      <div className="flex items-center justify-end gap-3 pt-2">
+        {hasExistingWorkspace && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleBackAction}
+            disabled={isJoining}
+          >
+            Cancel
+          </Button>
+        )}
+        <Button
+          type="submit"
+          disabled={isJoining || !inviteLinkInput.trim()}
+          className="min-w-[160px]"
+        >
+          {isJoining ? (
+            <>
+              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+              Joining...
+            </>
+          ) : (
+            "Join Workspace"
+          )}
+        </Button>
+      </div>
+    </form>
+  );
+
   // If used within a Modal/Dialog:
   if (isDialog) {
     return (
@@ -436,18 +543,32 @@ export default function AddWorkspace({
           </div>
         </div>
         <h2 className="mt-4 text-center text-2xl font-bold tracking-tight text-foreground">
-          Create a new workspace
+          {onboardingTab === "create"
+            ? "Create a new workspace"
+            : "Join an existing workspace"}
         </h2>
         <p className="mt-1 text-center text-sm text-muted-foreground">
-          Workspaces help you organize your team, projects, and tasks under one
-          roof.
+          {onboardingTab === "create"
+            ? "Workspaces help you organize your team, projects, and tasks under one roof."
+            : "Paste an invite link or code from your team to join their workspace."}
         </p>
       </div>
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-xl">
         <Card className="shadow-lg border-border">
           <CardContent className="pt-6">
-            {FormContent}
+            <Tabs
+              value={onboardingTab}
+              onValueChange={(v) => setOnboardingTab(v as "create" | "join")}
+              className="w-full"
+            >
+              <TabsList className="grid w-full grid-cols-2 mb-6">
+                <TabsTrigger value="create">Create Workspace</TabsTrigger>
+                <TabsTrigger value="join">Join with Invite Link</TabsTrigger>
+              </TabsList>
+              <TabsContent value="create">{FormContent}</TabsContent>
+              <TabsContent value="join">{JoinFormContent}</TabsContent>
+            </Tabs>
           </CardContent>
         </Card>
       </div>
