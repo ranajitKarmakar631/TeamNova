@@ -32,13 +32,11 @@ const meetingParticipantSchema = new Schema<MeetingParticipantDocument>(
       type: Schema.Types.ObjectId,
       ref: "Meeting",
       required: true,
-      index: true,
     },
     workspaceId: {
       type: Schema.Types.ObjectId,
       ref: "Workspace",
       required: true,
-      index: true,
     },
     userId: {
       type: Schema.Types.ObjectId,

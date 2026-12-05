@@ -10,15 +10,11 @@ import { NotificationItemType } from "@/features/notification";
 interface SocketContextType {
   socket: Socket | null;
   isConnected: boolean;
-  unreadCount: number;
-  unreadByWorkspace: Record<string, number>;
 }
 
 const SocketContext = createContext<SocketContextType>({
   socket: null,
   isConnected: false,
-  unreadCount: 0,
-  unreadByWorkspace: {},
 });
 
 const getWorkspaceIdFromPath = (): string | undefined => {
@@ -37,33 +33,17 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const [socket, setSocket] = useState<Socket | null>(null);
   const [isConnected, setIsConnected] = useState<boolean>(false);
-  const [unreadCount, setUnreadCount] = useState<number>(0);
-  const [unreadByWorkspace, setUnreadByWorkspace] = useState<
-    Record<string, number>
-  >({});
 
   useEffect(() => {
     if (!user?._id) {
       disconnectSocket();
       setSocket(null);
       setIsConnected(false);
-      setUnreadCount(0);
-      setUnreadByWorkspace({});
       return;
     }
 
     const s = connectSocket();
     setSocket(s);
-
-    const applyUnreadUpdate = (count: number, wsId?: string | null) => {
-      if (wsId) {
-        setUnreadByWorkspace((prev) => ({ ...prev, [wsId]: count }));
-      }
-      const activeWsId = getWorkspaceIdFromPath();
-      if (!wsId || !activeWsId || wsId === activeWsId) {
-        setUnreadCount(count);
-      }
-    };
 
     const onConnect = () => {
       setIsConnected(true);
@@ -102,7 +82,6 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({
       unreadCount: number;
       workspaceId?: string | null;
     }) => {
-      applyUnreadUpdate(data.unreadCount, data.workspaceId);
       const wsKey = data.workspaceId || getWorkspaceIdFromPath() || undefined;
       queryClient.setQueryData(
         NOTIFICATION_QUERY_KEYS.unreadCount(wsKey),
@@ -113,33 +92,19 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({
       );
     };
 
-    const onNotificationRead = (data: {
-      notificationId: string;
-      unreadCount: number;
-      workspaceId?: string | null;
-    }) => {
-      applyUnreadUpdate(data.unreadCount, data.workspaceId);
+    const onNotificationRead = () => {
       queryClient.invalidateQueries({
         queryKey: NOTIFICATION_QUERY_KEYS.all,
       });
     };
 
-    const onAllNotificationsRead = (data: {
-      unreadCount: number;
-      workspaceId?: string | null;
-    }) => {
-      applyUnreadUpdate(data.unreadCount || 0, data.workspaceId);
+    const onAllNotificationsRead = () => {
       queryClient.invalidateQueries({
         queryKey: NOTIFICATION_QUERY_KEYS.all,
       });
     };
 
-    const onNotificationDeleted = (data: {
-      notificationId: string;
-      unreadCount: number;
-      workspaceId?: string | null;
-    }) => {
-      applyUnreadUpdate(data.unreadCount, data.workspaceId);
+    const onNotificationDeleted = () => {
       queryClient.invalidateQueries({
         queryKey: NOTIFICATION_QUERY_KEYS.all,
       });
@@ -169,8 +134,8 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [user?._id, queryClient]);
 
   const contextValue = React.useMemo(
-    () => ({ socket, isConnected, unreadCount, unreadByWorkspace }),
-    [socket, isConnected, unreadCount, unreadByWorkspace]
+    () => ({ socket, isConnected }),
+    [socket, isConnected]
   );
 
   return (

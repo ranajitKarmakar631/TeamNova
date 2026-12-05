@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { Roles, WorkspaceRoles } from "../../common/enums/role.enum";
+import { Roles, WorkspaceRoles } from "../../common/enums/association.enum";
 import MemberModel from "../member/member.model";
 import RoleModel from "../member/role-permission.model";
 import UserModel from "../user/user.model";

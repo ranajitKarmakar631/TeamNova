@@ -30,13 +30,11 @@ const projectSchema = new Schema<ProjectDocument>(
       type: Schema.Types.ObjectId,
       ref: "Workspace",
       required: true,
-      index: true,
     },
     team: {
       type: Schema.Types.ObjectId,
       ref: "Team",
       default: null,
-      index: true,
     },
     teams: [
       {

@@ -92,13 +92,11 @@ const commentSchema = new Schema<CommentDocument>(
       type: Schema.Types.ObjectId,
       ref: "Task",
       required: true,
-      index: true,
     },
     workspace: {
       type: Schema.Types.ObjectId,
       ref: "Workspace",
       required: true,
-      index: true,
     },
     project: {
       type: Schema.Types.ObjectId,
@@ -129,13 +127,11 @@ const commentSchema = new Schema<CommentDocument>(
       type: Schema.Types.ObjectId,
       ref: "Comment",
       default: null,
-      index: true,
     },
     rootParentId: {
       type: Schema.Types.ObjectId,
       ref: "Comment",
       default: null,
-      index: true,
     },
     directReplyCount: {
       type: Number,

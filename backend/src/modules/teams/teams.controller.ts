@@ -2,7 +2,6 @@ import { Request, Response } from "express";
 import mongoose from "mongoose";
 import { z } from "zod";
 import { TeamService } from "./teams.service";
-import TeamModel from "./teams.model";
 import { asyncHandler } from "../../common/middlewares/asyncHandler.middleware";
 import { HTTPSTATUS } from "../../config/http.config";
 import { getMemberRoleInWorkspace } from "../member/member.service";
@@ -10,7 +9,6 @@ import { roleGuard } from "../../common/utils/roleGuard";
 import { Permissions, AssociationScope } from "../../common/enums/association.enum";
 import {
   BadRequestException,
-  NotFoundException,
   UnauthorizedException,
 } from "../../common/utils/appError";
 import { getAvailableScopeMembersService } from "../association/association.service";
@@ -186,11 +184,7 @@ export class TeamController {
     }
 
     if (!workspaceId) {
-      const existing = await TeamModel.findById(teamId).select("workspaceId");
-      if (!existing) {
-        throw new NotFoundException("Team not found");
-      }
-      workspaceId = existing.workspaceId.toString();
+      workspaceId = await this.teamService.resolveTeamWorkspaceId(teamId);
     } else {
       workspaceId = objectIdStringSchema.parse(workspaceId);
     }
@@ -227,11 +221,7 @@ export class TeamController {
     }
 
     if (!workspaceId) {
-      const existing = await TeamModel.findById(teamId).select("workspaceId");
-      if (!existing) {
-        throw new NotFoundException("Team not found");
-      }
-      workspaceId = existing.workspaceId.toString();
+      workspaceId = await this.teamService.resolveTeamWorkspaceId(teamId);
     } else {
       workspaceId = objectIdStringSchema.parse(workspaceId);
     }
@@ -268,11 +258,7 @@ export class TeamController {
     }
 
     if (!workspaceId) {
-      const existing = await TeamModel.findById(teamId).select("workspaceId");
-      if (!existing) {
-        throw new NotFoundException("Team not found");
-      }
-      workspaceId = existing.workspaceId.toString();
+      workspaceId = await this.teamService.resolveTeamWorkspaceId(teamId);
     } else {
       workspaceId = objectIdStringSchema.parse(workspaceId);
     }

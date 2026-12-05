@@ -12,7 +12,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ConfirmDialog } from "@/components/resuable/confirm-dialog";
-import { useQueryClient } from "@tanstack/react-query";
 import useWorkspaceId from "@/hooks/use-workspace-id";
 import { useDeleteTaskMutation, TaskType } from "@/features/task";
 import { toast } from "@/hooks/use-toast";
@@ -28,7 +27,6 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   const [openDeleteDialog, setOpenDialog] = useState(false);
   const [openEditDialog, setOpenEditDialog] = useState(false); // State for edit dialog
 
-  const queryClient = useQueryClient();
   const workspaceId = useWorkspaceId();
   const { hasPermission } = useAuthContext();
   const canEdit = hasPermission(Permissions.EDIT_TASK);
@@ -42,15 +40,9 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
 
   const handleConfirm = () => {
     mutate(
-      { workspaceId, taskId },
+      { workspaceId, taskId, projectId: task.project?._id },
       {
         onSuccess: (data) => {
-          queryClient.invalidateQueries({ queryKey: ["all-tasks", workspaceId] });
-          queryClient.invalidateQueries({ queryKey: ["workspace-analytics", workspaceId] });
-          if (task.project?._id) {
-            queryClient.invalidateQueries({ queryKey: ["project-analytics", task.project._id] });
-            queryClient.invalidateQueries({ queryKey: ["project-overview", task.project._id] });
-          }
           toast({ title: "Success", description: data.message, variant: "success" });
           setTimeout(() => setOpenDialog(false), 100);
         },

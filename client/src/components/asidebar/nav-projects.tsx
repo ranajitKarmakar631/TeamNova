@@ -31,7 +31,6 @@ import { Button } from "../ui/button";
 import { Permissions } from "@/constant";
 import PermissionsGuard from "../resuable/permission-guard";
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import {
   useDeleteProjectMutation,
   useProjectsQuery,
@@ -44,7 +43,6 @@ export function NavProjects() {
   const location = useLocation();
   const pathname = location.pathname;
 
-  const queryClient = useQueryClient();
   const workspaceId = useWorkspaceId();
 
   const { isMobile } = useSidebar();
@@ -80,21 +78,6 @@ export function NavProjects() {
       },
       {
         onSuccess: (data) => {
-          queryClient.invalidateQueries({
-            queryKey: ["allprojects", workspaceId],
-          });
-          queryClient.invalidateQueries({
-            queryKey: ["all-tasks", workspaceId],
-          });
-          queryClient.invalidateQueries({
-            queryKey: ["workspace-analytics", workspaceId],
-          });
-          queryClient.invalidateQueries({
-            queryKey: ["my-associations", workspaceId],
-          });
-          queryClient.invalidateQueries({
-            queryKey: ["all-teams", workspaceId],
-          });
           toast({
             title: "Success",
             description: data.message,

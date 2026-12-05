@@ -5,9 +5,13 @@ import NotificationModel, {
   NotificationTypeEnum,
 } from "./notification.model";
 import UserModel from "../user/user.model";
+import MemberModel from "../member/member.model";
+import { getMemberRoleInWorkspace } from "../member/member.service";
+import { WorkspaceRoles } from "../../common/enums/association.enum";
 import {
   NotFoundException,
   BadRequestException,
+  UnauthorizedException,
 } from "../../common/utils/appError";
 import {
   addNotificationJob,
@@ -516,6 +520,71 @@ export class NotificationService {
       deletedCount: result.deletedCount,
       unreadCount: 0,
     };
+  }
+
+  public async sendManualNotification(
+    senderId: string,
+    payload: NotificationJobData
+  ) {
+    if (!payload.workspaceId) {
+      throw new BadRequestException(
+        "workspaceId is required when sending notifications"
+      );
+    }
+
+    const { role } = await getMemberRoleInWorkspace(senderId, payload.workspaceId);
+    if (role !== WorkspaceRoles.OWNER && role !== WorkspaceRoles.ADMIN) {
+      throw new UnauthorizedException(
+        "Only workspace owners or admins can send manual notifications"
+      );
+    }
+
+    const recipientInWorkspace = await MemberModel.exists({
+      workspaceId: payload.workspaceId,
+      userId: payload.recipient,
+    });
+    if (!recipientInWorkspace) {
+      throw new BadRequestException(
+        "Recipient must be a member of the specified workspace"
+      );
+    }
+
+    return this.queueNotification({ ...payload, sender: senderId });
+  }
+
+  public async sendManualBulkNotifications(
+    senderId: string,
+    payload: BulkNotificationJobData
+  ) {
+    if (!payload.workspaceId) {
+      throw new BadRequestException(
+        "workspaceId is required when sending bulk notifications"
+      );
+    }
+
+    const { role } = await getMemberRoleInWorkspace(senderId, payload.workspaceId);
+    if (role !== WorkspaceRoles.OWNER && role !== WorkspaceRoles.ADMIN) {
+      throw new UnauthorizedException(
+        "Only workspace owners or admins can send manual notifications"
+      );
+    }
+
+    const uniqueRecipients = Array.from(new Set(payload.recipients));
+    const memberCount = await MemberModel.countDocuments({
+      workspaceId: payload.workspaceId,
+      userId: { $in: uniqueRecipients },
+    });
+    if (memberCount < uniqueRecipients.length) {
+      throw new BadRequestException(
+        "All recipients must be members of the specified workspace"
+      );
+    }
+
+    return this.queueBulkNotifications({
+      ...payload,
+      recipients: uniqueRecipients,
+      sender: senderId,
+    });
   }
 }
 

@@ -35,7 +35,8 @@ export const createTaskController = asyncHandler(
       workspaceId,
       projectId,
       userId,
-      body
+      body,
+      role
     );
 
     return res.status(HTTPSTATUS.CREATED).json({
@@ -63,7 +64,8 @@ export const updateTaskController = asyncHandler(
       projectId,
       taskId,
       userId,
-      body
+      body,
+      role
     );
 
     return res.status(HTTPSTATUS.OK).json({

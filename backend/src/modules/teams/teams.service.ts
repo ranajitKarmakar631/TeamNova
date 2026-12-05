@@ -26,6 +26,17 @@ export class TeamService {
     this.model = TeamModel;
   }
 
+  resolveTeamWorkspaceId = async (teamId: string): Promise<string> => {
+    const existing = await this.model
+      .findById(teamId)
+      .select("workspaceId")
+      .lean();
+    if (!existing) {
+      throw new AppError("Team not found", 404);
+    }
+    return existing.workspaceId.toString();
+  };
+
   createTeam = async (
     name: string,
     workspaceId: string,

@@ -16,7 +16,6 @@ const commentReactionSchema = new Schema<CommentReactionDocument>(
       type: Schema.Types.ObjectId,
       ref: "Comment",
       required: true,
-      index: true,
     },
     taskId: {
       type: Schema.Types.ObjectId,
@@ -28,7 +27,6 @@ const commentReactionSchema = new Schema<CommentReactionDocument>(
       type: Schema.Types.ObjectId,
       ref: "Workspace",
       required: true,
-      index: true,
     },
     userId: {
       type: Schema.Types.ObjectId,

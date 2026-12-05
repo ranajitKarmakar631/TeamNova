@@ -6,12 +6,10 @@ import { useNavigate } from "react-router-dom";
 import { PermissionType } from "@/constant";
 import { useGetMyAssociations, AssociationType } from "@/features/association";
 import usePermissions from "@/hooks/use-permissions";
-import { useAppDispatch } from "@/redux/store";
 import {
   checkHasPermission,
   PermissionScope,
-  syncAuthData,
-} from "@/redux/features/auth/authSlice";
+} from "@/lib/permissions";
 
 export type { PermissionScope };
 
@@ -41,7 +39,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 }) => {
   const navigate = useNavigate();
   const workspaceId = useWorkspaceId();
-  const dispatch = useAppDispatch();
 
   // Fetch queries
   const {
@@ -69,31 +66,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   // Calculate permissions
   const permissions = usePermissions(user, workspace);
-
-  // Sync state into Redux store (only when data changes)
-  useEffect(() => {
-    dispatch(
-      syncAuthData({
-        user: user || null,
-        workspace: workspace || null,
-        associations: associations || [],
-        isLoading: isAuthLoading,
-        isFetching: isAuthFetching,
-        workspaceLoading,
-        error: authError || workspaceError || null,
-      })
-    );
-  }, [
-    dispatch,
-    user,
-    workspace,
-    associations,
-    isAuthLoading,
-    isAuthFetching,
-    workspaceLoading,
-    authError,
-    workspaceError,
-  ]);
 
   // Handle unauthorized error redirect
   useEffect(() => {

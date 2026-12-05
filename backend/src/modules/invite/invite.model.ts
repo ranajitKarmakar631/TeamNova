@@ -39,7 +39,6 @@ const workspaceInvitationSchema =
         type: Schema.Types.ObjectId,
         ref: "Workspace",
         required: true,
-        index: true,
       },
 
       invitedBy: {
@@ -129,4 +128,4 @@ export const WorkspaceInvitation: Model<IWorkspaceInvitation> =
     workspaceInvitationSchema
   );
 
-export default WorkspaceInvitation;
+export default WorkspaceInvitation;

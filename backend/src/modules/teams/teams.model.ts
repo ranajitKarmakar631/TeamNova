@@ -29,7 +29,6 @@ export const TeamSchema = new Schema<ITeamDocument>(
       type: Schema.Types.ObjectId,
       ref: "Project",
       default: null,
-      index: true,
     },
     name: {
       type: String,

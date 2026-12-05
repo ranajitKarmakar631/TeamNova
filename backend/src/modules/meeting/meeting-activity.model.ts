@@ -29,7 +29,6 @@ const meetingActivitySchema = new Schema<MeetingActivityDocument>(
       type: Schema.Types.ObjectId,
       ref: "Meeting",
       required: true,
-      index: true,
     },
     actorId: {
       type: Schema.Types.ObjectId,

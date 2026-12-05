@@ -36,7 +36,6 @@ const meetingActionItemSchema = new Schema<MeetingActionItemDocument>(
       type: Schema.Types.ObjectId,
       ref: "Workspace",
       required: true,
-      index: true,
     },
     topicId: {
       type: Schema.Types.ObjectId,

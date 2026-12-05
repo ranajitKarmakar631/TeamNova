@@ -26,7 +26,6 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "../../ui/textarea";
 import EmojiPickerComponent from "@/components/emoji-picker";
-import { useQueryClient } from "@tanstack/react-query";
 import useWorkspaceId from "@/hooks/use-workspace-id";
 import { useUpdateProjectMutation, ProjectType } from "@/features/project";
 import { useTeamsQuery } from "@/features/team";
@@ -39,7 +38,6 @@ export default function EditProjectForm(props: {
 }) {
   const { project, onClose } = props;
   const workspaceId = useWorkspaceId();
-  const queryClient = useQueryClient();
 
   const [emoji, setEmoji] = useState("📊");
   const [selectedTeamIds, setSelectedTeamIds] = useState<string[]>([]);
@@ -110,34 +108,6 @@ export default function EditProjectForm(props: {
     };
     mutate(payload, {
       onSuccess: (data) => {
-        queryClient.invalidateQueries({
-          queryKey: ["singleProject", projectId],
-        });
-
-        queryClient.invalidateQueries({
-          queryKey: ["project-overview", projectId],
-        });
-
-        queryClient.invalidateQueries({
-          queryKey: ["project-teams", projectId],
-        });
-
-        queryClient.invalidateQueries({
-          queryKey: ["project-members", projectId],
-        });
-
-        queryClient.invalidateQueries({
-          queryKey: ["available-scope-members"],
-        });
-
-        queryClient.invalidateQueries({
-          queryKey: ["allprojects", workspaceId],
-        });
-
-        queryClient.invalidateQueries({
-          queryKey: ["all-teams", workspaceId],
-        });
-
         toast({
           title: "Success",
           description: data.message,

@@ -50,7 +50,6 @@ const meetingTopicSchema = new Schema<MeetingTopicDocument>(
       type: Schema.Types.ObjectId,
       ref: "Meeting",
       required: true,
-      index: true,
     },
     workspaceId: {
       type: Schema.Types.ObjectId,

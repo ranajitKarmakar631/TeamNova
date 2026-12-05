@@ -27,6 +27,12 @@ export const useDeleteProjectMutation = (
       queryClient.invalidateQueries({
         queryKey: ["all-tasks", variables.workspaceId],
       });
+      queryClient.invalidateQueries({
+        queryKey: ["my-associations", variables.workspaceId],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["all-teams", variables.workspaceId],
+      });
       options?.onSuccess?.(data, variables, context);
     },
   });

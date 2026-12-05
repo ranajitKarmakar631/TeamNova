@@ -29,7 +29,10 @@ import {
 import { RolePermissions } from "../../common/utils/role-permission";
 import { escapeRegExp } from "../../common/utils/regex";
 import { generateWorkspaceTaskCode } from "../../common/utils/uuid";
-import { assertProjectReadAccess } from "../project/project.service";
+import {
+  assertProjectReadAccess,
+  getAccessibleProjectIdsForUser,
+} from "../project/project.service";
 import { deleteCache } from "../../redis/redis.service";
 import { REDIS_KEYS } from "../../redis/redis.keys";
 
@@ -45,9 +48,12 @@ export interface TaskAuthority {
 export const getUserTaskAuthority = async (
   userId: string,
   workspaceId: string,
-  projectId: string
+  projectId: string,
+  workspaceRoleParam?: string
 ): Promise<TaskAuthority> => {
-  const { role: workspaceRole } = await getMemberRoleInWorkspace(userId, workspaceId);
+  const workspaceRole =
+    workspaceRoleParam ??
+    (await getMemberRoleInWorkspace(userId, workspaceId)).role;
   if (
     workspaceRole === WorkspaceRoles.OWNER ||
     workspaceRole === WorkspaceRoles.ADMIN ||
@@ -223,7 +229,8 @@ export const createTaskService = async (
     dueDate?: string | null;
     teamId?: string | null;
     team?: string | null;
-  }
+  },
+  workspaceRole?: string
 ) => {
   const { title, description, priority, status, dueDate } = body;
   const rawTeamId = body.teamId !== undefined ? body.teamId : body.team;
@@ -236,7 +243,12 @@ export const createTaskService = async (
   }
 
   // 1. Determine task authority
-  const authority = await getUserTaskAuthority(userId, workspaceId, projectId);
+  const authority = await getUserTaskAuthority(
+    userId,
+    workspaceId,
+    projectId,
+    workspaceRole
+  );
   let assignedUserIds = normalizeAssignees(body.assignedTo);
 
   let resolvedTeamId: mongoose.Types.ObjectId | null = null;
@@ -373,32 +385,31 @@ export const createTaskService = async (
     { path: "team", select: "_id name slug description status" },
   ]);
 
-  // Queue notifications for all assignees
-  for (const assigneeId of assignedUserIds) {
-    if (assigneeId !== userId.toString()) {
-      void notificationService
-        .queueNotification({
-          recipient: assigneeId,
-          sender: userId,
+  // Queue notifications for all assignees in bulk
+  const recipients = assignedUserIds.filter((id) => id !== userId.toString());
+  if (recipients.length > 0) {
+    void notificationService
+      .queueBulkNotifications({
+        recipients,
+        sender: userId,
+        workspaceId,
+        type: NotificationTypeEnum.TASK_ASSIGNED,
+        title: "New Task Assigned",
+        message: `You have been assigned to task "${task.title}"`,
+        data: {
+          taskId: String(task._id),
+          taskCode: task.taskCode,
+          projectId,
           workspaceId,
-          type: NotificationTypeEnum.TASK_ASSIGNED,
-          title: "New Task Assigned",
-          message: `You have been assigned to task "${task.title}"`,
-          data: {
-            taskId: String(task._id),
-            taskCode: task.taskCode,
-            projectId,
-            workspaceId,
-          },
-          priority:
-            task.priority === TaskPriorityEnum.HIGH
-              ? NotificationPriorityEnum.HIGH
-              : NotificationPriorityEnum.MEDIUM,
-        })
-        .catch((err) =>
-          console.warn("[Notification] Failed to queue task assignment notification:", err)
-        );
-    }
+        },
+        priority:
+          task.priority === TaskPriorityEnum.HIGH
+            ? NotificationPriorityEnum.HIGH
+            : NotificationPriorityEnum.MEDIUM,
+      })
+      .catch((err) =>
+        console.warn("[Notification] Failed to queue task assignment notifications:", err)
+      );
   }
 
   // Invalidate cached analytics and project overview
@@ -426,7 +437,8 @@ export const updateTaskService = async (
     dueDate?: string | null;
     teamId?: string | null;
     team?: string | null;
-  }
+  },
+  workspaceRole?: string
 ) => {
   const project = await ProjectModel.findById(projectId);
   if (!project || project.workspace.toString() !== workspaceId.toString()) {
@@ -444,7 +456,12 @@ export const updateTaskService = async (
 
   const rawTeamId = body.teamId !== undefined ? body.teamId : body.team;
 
-  const authority = await getUserTaskAuthority(userId, workspaceId, projectId);
+  const authority = await getUserTaskAuthority(
+    userId,
+    workspaceId,
+    projectId,
+    workspaceRole
+  );
   const updatePayload: Record<string, any> = {};
 
   // Members (EMPLOYEE without lead/admin role) can only modify tasks they created or are assigned to
@@ -587,34 +604,35 @@ export const updateTaskService = async (
     throw new BadRequestException("Failed to update task");
   }
 
-  // Notify newly assigned users
+  // Notify newly assigned users in bulk
   if (finalAssignedIds && finalAssignedIds.length > 0) {
     const existingAssigneeIds = (task.assignedTo || []).map((id: any) => id.toString());
-    for (const newAssigneeId of finalAssignedIds) {
-      if (!existingAssigneeIds.includes(newAssigneeId) && newAssigneeId !== userId.toString()) {
-        void notificationService
-          .queueNotification({
-            recipient: newAssigneeId,
-            sender: userId,
+    const newRecipients = finalAssignedIds.filter(
+      (id) => !existingAssigneeIds.includes(id) && id !== userId.toString()
+    );
+    if (newRecipients.length > 0) {
+      void notificationService
+        .queueBulkNotifications({
+          recipients: newRecipients,
+          sender: userId,
+          workspaceId,
+          type: NotificationTypeEnum.TASK_ASSIGNED,
+          title: "Task Assigned",
+          message: `You have been assigned to task "${updatedTask.title}"`,
+          data: {
+            taskId: String(updatedTask._id),
+            taskCode: updatedTask.taskCode,
+            projectId,
             workspaceId,
-            type: NotificationTypeEnum.TASK_ASSIGNED,
-            title: "Task Assigned",
-            message: `You have been assigned to task "${updatedTask.title}"`,
-            data: {
-              taskId: String(updatedTask._id),
-              taskCode: updatedTask.taskCode,
-              projectId,
-              workspaceId,
-            },
-            priority:
-              updatedTask.priority === TaskPriorityEnum.HIGH
-                ? NotificationPriorityEnum.HIGH
-                : NotificationPriorityEnum.MEDIUM,
-          })
-          .catch((err) =>
-            console.warn("[Notification] Failed to queue task assignment notification:", err)
-          );
-      }
+          },
+          priority:
+            updatedTask.priority === TaskPriorityEnum.HIGH
+              ? NotificationPriorityEnum.HIGH
+              : NotificationPriorityEnum.MEDIUM,
+        })
+        .catch((err) =>
+          console.warn("[Notification] Failed to queue task assignment notifications:", err)
+        );
     }
   }
 
@@ -660,42 +678,11 @@ export const getAllTasksService = async (
       );
       query.project = filters.projectId;
     } else {
-      const member = await MemberModel.findOne({ workspaceId, userId }).select(
-        "_id"
+      const accessibleProjectIds = await getAccessibleProjectIdsForUser(
+        workspaceId,
+        userId
       );
-      let directProjectIds: any[] = [];
-      let memberTeamIds: any[] = [];
-      if (member) {
-        const assocs = await AssociationModel.find({
-          workspaceId,
-          memberId: member._id,
-          status: AssociationStatus.ACTIVE,
-        }).select("scopeType scopeId");
-        directProjectIds = assocs
-          .filter((a) => a.scopeType === AssociationScope.PROJECT)
-          .map((a) => a.scopeId);
-        memberTeamIds = assocs
-          .filter((a) => a.scopeType === AssociationScope.TEAM)
-          .map((a) => a.scopeId);
-      }
-
-      const accessibleProjects = await ProjectModel.find({
-        workspace: workspaceId,
-        $or: [
-          { createdBy: userId },
-          ...(directProjectIds.length > 0
-            ? [{ _id: { $in: directProjectIds } }]
-            : []),
-          ...(memberTeamIds.length > 0
-            ? [
-                { team: { $in: memberTeamIds } },
-                { teams: { $in: memberTeamIds } },
-              ]
-            : []),
-        ],
-      }).select("_id");
-
-      query.project = { $in: accessibleProjects.map((p) => p._id) };
+      query.project = { $in: accessibleProjectIds };
     }
   } else if (filters.projectId) {
     query.project = filters.projectId;
@@ -818,7 +805,8 @@ export const deleteTaskService = async (
       const authority = await getUserTaskAuthority(
         userId,
         workspaceId,
-        task.project.toString()
+        task.project.toString(),
+        userRole
       );
       const isCreator =
         String(userRole) !== "VIEWER" &&

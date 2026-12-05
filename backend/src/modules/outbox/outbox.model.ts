@@ -36,7 +36,6 @@ const outboxEventSchema = new Schema<OutboxEventDocument>(
       type: String,
       required: true,
       unique: true,
-      index: true,
     },
     eventType: {
       type: String,

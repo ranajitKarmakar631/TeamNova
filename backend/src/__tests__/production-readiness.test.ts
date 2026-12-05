@@ -26,7 +26,7 @@ import { BadRequestException, UnauthorizedException } from "../common/utils/appE
 import UserModel from "../modules/user/user.model";
 import { canUserManageMeeting, assertCanViewMeeting } from "../modules/meeting/meeting.service";
 import { MeetingAudience } from "../modules/meeting/meeting.enum";
-import { WorkspaceRoles } from "../common/enums/role.enum";
+import { WorkspaceRoles } from "../common/enums/association.enum";
 import { redis } from "../redis/redis.service";
 import { closeMeetingReminderQueue } from "../modules/meeting/meeting.queue";
 import { closeNotificationQueue } from "../modules/notification/notification.queue";

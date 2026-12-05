@@ -29,6 +29,15 @@ export const useUpdateProjectMutation = (
       queryClient.invalidateQueries({
         queryKey: projectKeys.teams(variables.projectId),
       });
+      queryClient.invalidateQueries({
+        queryKey: ["project-members", variables.projectId],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["available-scope-members"],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["all-teams", variables.workspaceId],
+      });
       options?.onSuccess?.(data, variables, context);
     },
   });

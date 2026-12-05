@@ -20,7 +20,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import useWorkspaceId from "@/hooks/use-workspace-id";
-import { useQueryClient } from "@tanstack/react-query";
 import { useCreateTeamMutation } from "@/features/team";
 import { toast } from "@/hooks/use-toast";
 import { Loader } from "lucide-react";
@@ -49,7 +48,6 @@ export default function CreateTeamForm({
   projectId?: string;
   onClose: () => void;
 }) {
-  const queryClient = useQueryClient();
   const workspaceId = useWorkspaceId();
 
   const { data: projectsData, isLoading: isLoadingProjects } = useProjectsQuery({
@@ -85,21 +83,6 @@ export default function CreateTeamForm({
       },
       {
         onSuccess: (data) => {
-          queryClient.invalidateQueries({
-            queryKey: ["all-teams", workspaceId],
-          });
-          queryClient.invalidateQueries({
-            queryKey: ["project-teams", values.projectId],
-          });
-          queryClient.invalidateQueries({
-            queryKey: ["project-overview", values.projectId],
-          });
-          queryClient.invalidateQueries({
-            queryKey: ["allprojects", workspaceId],
-          });
-          queryClient.invalidateQueries({
-            queryKey: ["my-associations", workspaceId],
-          });
           toast({
             title: "Success",
             description: data?.message || "Team created successfully",

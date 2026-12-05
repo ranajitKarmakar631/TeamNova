@@ -75,7 +75,6 @@ const meetingSchema = new Schema<MeetingDocument>(
       type: Schema.Types.ObjectId,
       ref: "Workspace",
       required: true,
-      index: true,
     },
     organizerId: {
       type: Schema.Types.ObjectId,

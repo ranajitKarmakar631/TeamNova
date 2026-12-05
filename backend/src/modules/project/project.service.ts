@@ -101,6 +101,67 @@ export async function assertProjectReadAccess(
   return project;
 }
 
+/**
+ * Returns all project IDs in `workspaceId` that an EMPLOYEE `userId` can access
+ * (projects they created, are directly associated with, or belong to via an active team).
+ */
+export async function getAccessibleProjectIdsForUser(
+  workspaceId: string,
+  userId: string
+): Promise<mongoose.Types.ObjectId[]> {
+  const member = await MemberModel.findOne({ workspaceId, userId })
+    .select("_id")
+    .lean();
+
+  let directProjectIds: any[] = [];
+  let memberTeamIds: any[] = [];
+  if (member) {
+    const assocs = await AssociationModel.find({
+      workspaceId,
+      memberId: member._id,
+      scopeType: { $in: [AssociationScope.PROJECT, AssociationScope.TEAM] },
+      status: AssociationStatus.ACTIVE,
+    })
+      .select("scopeType scopeId")
+      .lean();
+
+    directProjectIds = assocs
+      .filter((a) => a.scopeType === AssociationScope.PROJECT)
+      .map((a) => a.scopeId);
+    memberTeamIds = assocs
+      .filter((a) => a.scopeType === AssociationScope.TEAM)
+      .map((a) => a.scopeId);
+  }
+
+  let teamProjectIds: any[] = [];
+  if (memberTeamIds.length > 0) {
+    const teamsWithProject = await TeamModel.find({
+      _id: { $in: memberTeamIds },
+      workspaceId,
+      projectId: { $ne: null },
+    })
+      .select("projectId")
+      .lean();
+    teamProjectIds = teamsWithProject.map((t) => t.projectId).filter(Boolean);
+  }
+
+  const allProjectIds = [...directProjectIds, ...teamProjectIds];
+  const accessibleProjects = await ProjectModel.find({
+    workspace: workspaceId,
+    $or: [
+      { createdBy: userId },
+      ...(allProjectIds.length > 0 ? [{ _id: { $in: allProjectIds } }] : []),
+      ...(memberTeamIds.length > 0
+        ? [{ team: { $in: memberTeamIds } }, { teams: { $in: memberTeamIds } }]
+        : []),
+    ],
+  })
+    .select("_id")
+    .lean();
+
+  return accessibleProjects.map((p: any) => p._id as mongoose.Types.ObjectId);
+}
+
 export const createProjectService = async (
   userId: string,
   workspaceId: string,
@@ -294,31 +355,36 @@ export const getProjectsInWorkspaceService = async (
     });
 
     if (member) {
-      const [directAssocs, teamAssocs] = await Promise.all([
-        AssociationModel.find({
-          workspaceId,
-          memberId: member._id,
-          scopeType: AssociationScope.PROJECT,
-          status: AssociationStatus.ACTIVE,
-        }).select("scopeId"),
-        AssociationModel.find({
-          workspaceId,
-          memberId: member._id,
-          scopeType: AssociationScope.TEAM,
-          status: AssociationStatus.ACTIVE,
-        }).select("scopeId"),
-      ]);
+      const assocs = await AssociationModel.find({
+        workspaceId,
+        memberId: member._id,
+        scopeType: { $in: [AssociationScope.PROJECT, AssociationScope.TEAM] },
+        status: AssociationStatus.ACTIVE,
+      })
+        .select("scopeType scopeId")
+        .lean();
 
-      const teamIds = teamAssocs.map((a) => a.scopeId);
-      const projectIds = directAssocs.map((a) => a.scopeId);
+      const projectIds = assocs
+        .filter((a) => a.scopeType === AssociationScope.PROJECT)
+        .map((a) => a.scopeId);
+      const teamIds = assocs
+        .filter((a) => a.scopeType === AssociationScope.TEAM)
+        .map((a) => a.scopeId);
 
       // Also find projects that own any of those teamIds
-      const teamsWithProject = await TeamModel.find({
-        _id: { $in: teamIds },
-        workspaceId,
-        projectId: { $ne: null },
-      }).select("projectId");
-      const teamProjectIds = teamsWithProject.map((t) => t.projectId).filter(Boolean);
+      const teamsWithProject =
+        teamIds.length > 0
+          ? await TeamModel.find({
+              _id: { $in: teamIds },
+              workspaceId,
+              projectId: { $ne: null },
+            })
+              .select("projectId")
+              .lean()
+          : [];
+      const teamProjectIds = teamsWithProject
+        .map((t) => t.projectId)
+        .filter(Boolean);
 
       query.$or = [
         { _id: { $in: [...projectIds, ...teamProjectIds] } },
@@ -394,24 +460,24 @@ export const getProjectsByTeamService = async (
       return { projects: [], totalCount: 0, totalPages: 0, skip: 0 };
     }
 
-    const [directAssocs, teamAssocs] = await Promise.all([
-      AssociationModel.find({
-        workspaceId,
-        memberId: member._id,
-        scopeType: AssociationScope.PROJECT,
-        status: AssociationStatus.ACTIVE,
-      }).select("scopeId"),
-      AssociationModel.find({
-        workspaceId,
-        memberId: member._id,
-        scopeType: AssociationScope.TEAM,
-        scopeId: teamId,
-        status: AssociationStatus.ACTIVE,
-      }).select("scopeId"),
-    ]);
+    const assocs = await AssociationModel.find({
+      workspaceId,
+      memberId: member._id,
+      status: AssociationStatus.ACTIVE,
+      $or: [
+        { scopeType: AssociationScope.PROJECT },
+        { scopeType: AssociationScope.TEAM, scopeId: teamId },
+      ],
+    })
+      .select("scopeType scopeId")
+      .lean();
 
-    const directProjectIds = directAssocs.map((a) => a.scopeId);
-    const hasTeamAccess = teamAssocs.length > 0;
+    const directProjectIds = assocs
+      .filter((a) => a.scopeType === AssociationScope.PROJECT)
+      .map((a) => a.scopeId);
+    const hasTeamAccess = assocs.some(
+      (a) => a.scopeType === AssociationScope.TEAM
+    );
 
     query.$and = [
       {

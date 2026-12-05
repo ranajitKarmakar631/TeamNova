@@ -26,6 +26,14 @@ export const useCreateTeamMutation = (
       queryClient.invalidateQueries({
         queryKey: ["project-teams"],
       });
+      if (variables.data?.projectId) {
+        queryClient.invalidateQueries({
+          queryKey: ["project-overview", variables.data.projectId],
+        });
+      }
+      queryClient.invalidateQueries({
+        queryKey: ["my-associations", variables.workspaceId],
+      });
       options?.onSuccess?.(data, variables, context);
     },
   });

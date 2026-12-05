@@ -12,11 +12,7 @@ import {
 import {
   clearAuthCookies,
   setAuthCookies,
-  verifyAccessToken,
 } from "../../common/utils/jwt";
-import { redis } from "../../redis/redis.service";
-import { REDIS_KEYS, REDIS_TTL } from "../../redis/redis.keys";
-import { logger } from "../../common/utils/logger";
 
 export const registerUserController = asyncHandler(
   async (req: Request, res: Response) => {
@@ -89,34 +85,11 @@ export const refreshTokenController = asyncHandler(
 
 export const logOutController = asyncHandler(
   async (req: Request, res: Response) => {
-    let accessToken = req.cookies?.accessToken;
-    if (!accessToken && req.headers.authorization?.startsWith("Bearer ")) {
-      accessToken = req.headers.authorization.split(" ")[1];
-    }
-
-    let resolvedUserId = req.user?._id?.toString();
-
-    if (accessToken) {
-      if (!resolvedUserId) {
-        try {
-          const decoded = verifyAccessToken(accessToken);
-          resolvedUserId = decoded.userId;
-        } catch {
-          // Expired or invalid token still gets blacklisted
-        }
-      }
-
-      try {
-        await redis.set(
-          REDIS_KEYS.TOKEN_BLACKLIST(accessToken),
-          "1",
-          "EX",
-          REDIS_TTL.SESSION
-        );
-      } catch (err) {
-        logger.warn("redis_token_blacklist_failed", { error: err });
-      }
-    }
+    const accessToken =
+      req.cookies?.accessToken ||
+      (req.headers.authorization?.startsWith("Bearer ")
+        ? req.headers.authorization.split(" ")[1]
+        : undefined);
 
     const refreshToken =
       req.cookies?.refreshToken ||
@@ -124,8 +97,9 @@ export const logOutController = asyncHandler(
       (req.headers["x-refresh-token"] as string);
 
     await logoutUserService({
+      accessToken,
       refreshToken,
-      userId: resolvedUserId,
+      userId: req.user?._id?.toString(),
     });
 
     clearAuthCookies(res);

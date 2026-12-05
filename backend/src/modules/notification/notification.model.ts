@@ -65,7 +65,6 @@ const notificationSchema = new Schema<NotificationDocument>(
       type: Schema.Types.ObjectId,
       ref: "User",
       required: true,
-      index: true,
     },
     sender: {
       type: Schema.Types.ObjectId,

@@ -42,14 +42,12 @@ const messageSchema = new Schema<IMessage>(
       type: Schema.Types.ObjectId,
       ref: "Chat",
       required: true,
-      index: true,
     },
 
     senderId: {
       type: Schema.Types.ObjectId,
       ref: "User",
       required: true,
-      index: true,
     },
 
     type: {

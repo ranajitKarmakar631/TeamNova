@@ -25,7 +25,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useQueryClient } from "@tanstack/react-query";
 import { useUpdateTeamMutation, TeamType } from "@/features/team";
 import { toast } from "@/hooks/use-toast";
 import { Loader } from "lucide-react";
@@ -48,7 +47,6 @@ export const EditTeamDialog = ({
   onOpenChange: (open: boolean) => void;
 }) => {
   const workspaceId = useWorkspaceId();
-  const queryClient = useQueryClient();
 
   const { mutate, isPending } = useUpdateTeamMutation();
 
@@ -74,15 +72,6 @@ export const EditTeamDialog = ({
       },
       {
         onSuccess: (data) => {
-          queryClient.invalidateQueries({
-            queryKey: ["all-teams", workspaceId],
-          });
-          queryClient.invalidateQueries({
-            queryKey: ["team-detail", team._id],
-          });
-          queryClient.invalidateQueries({
-            queryKey: ["project-teams"],
-          });
           toast({
             title: "Success",
             description: data?.message || "Team updated successfully",

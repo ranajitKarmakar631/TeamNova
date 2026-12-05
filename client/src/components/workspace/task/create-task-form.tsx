@@ -51,7 +51,6 @@ import {
   TaskStatusEnumType,
   WorkspaceRoles,
 } from "@/constant";
-import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/features/auth";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useCreateTaskMutation } from "@/features/task";
@@ -73,7 +72,6 @@ export default function CreateTaskForm(props: {
 }) {
   const { projectId, defaultStatus, onClose } = props;
 
-  const queryClient = useQueryClient();
   const workspaceId = useWorkspaceId();
 
   // Current authenticated user
@@ -379,30 +377,6 @@ export default function CreateTaskForm(props: {
 
     mutate(payload, {
       onSuccess: () => {
-        const targetProjectId = projectId || values.projectId;
-        if (targetProjectId) {
-          queryClient.invalidateQueries({
-            queryKey: ["project-analytics", targetProjectId],
-          });
-          queryClient.invalidateQueries({
-            queryKey: ["project-overview", targetProjectId],
-          });
-          queryClient.invalidateQueries({
-            queryKey: ["project-members", workspaceId, targetProjectId],
-          });
-          queryClient.invalidateQueries({
-            queryKey: ["project-teams", workspaceId, targetProjectId],
-          });
-        }
-
-        queryClient.invalidateQueries({
-          queryKey: ["all-tasks", workspaceId],
-        });
-
-        queryClient.invalidateQueries({
-          queryKey: ["workspace-analytics", workspaceId],
-        });
-
         toast({
           title: "Success",
           description: "Task created successfully",

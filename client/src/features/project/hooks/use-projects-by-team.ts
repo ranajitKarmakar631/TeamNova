@@ -22,7 +22,7 @@ export const useProjectsByTeamQuery = (
   >
 ) => {
   return useQuery<AllProjectResponseType, CustomError>({
-    queryKey: projectKeys.byTeam(workspaceId, teamId),
+    queryKey: [...projectKeys.byTeam(workspaceId, teamId), pageSize, pageNumber],
     queryFn: () =>
       getProjectsByTeamApi({ workspaceId, teamId, pageSize, pageNumber }),
     enabled: !!workspaceId && !!teamId,

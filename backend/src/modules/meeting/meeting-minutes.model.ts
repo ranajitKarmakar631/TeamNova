@@ -20,13 +20,11 @@ const meetingMinutesSchema = new Schema<MeetingMinutesDocument>(
       ref: "Meeting",
       required: true,
       unique: true,
-      index: true,
     },
     workspaceId: {
       type: Schema.Types.ObjectId,
       ref: "Workspace",
       required: true,
-      index: true,
     },
     summary: {
       type: String,

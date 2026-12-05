@@ -36,14 +36,10 @@ export const NotificationBell: React.FC = () => {
   const [tab, setTab] = useState<"all" | "unread">("all");
   const workspaceId = useWorkspaceId();
 
-  const { isConnected, unreadByWorkspace } = useSocketContext();
+  const { isConnected } = useSocketContext();
 
   const { data: countData } = useGetUnreadNotificationCountQuery(workspaceId);
-  const wsLiveCount =
-    workspaceId && unreadByWorkspace[workspaceId] !== undefined
-      ? unreadByWorkspace[workspaceId]
-      : undefined;
-  const unreadCount = countData?.unreadCount ?? wsLiveCount ?? 0;
+  const unreadCount = countData?.unreadCount ?? 0;
 
   const { data, isLoading, isError } = useGetNotificationsQuery(
     {

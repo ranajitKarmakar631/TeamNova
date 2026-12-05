@@ -19,7 +19,6 @@ const refreshSessionSchema = new Schema<RefreshSessionDocument>(
       type: Schema.Types.ObjectId,
       ref: "User",
       required: true,
-      index: true,
     },
     tokenHash: {
       type: String,

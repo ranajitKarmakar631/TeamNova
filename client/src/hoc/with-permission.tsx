@@ -24,7 +24,7 @@ const withPermission = <P extends object>(
           navigate(`/workspace/${workspaceId}`, { replace: true });
         }
       }
-    }, [isPending, user, hasPermission, navigate, workspaceId]);
+    }, [isPending, user, hasPermission, requiredPermission, navigate, workspaceId]);
 
     if (isPending) {
       return (

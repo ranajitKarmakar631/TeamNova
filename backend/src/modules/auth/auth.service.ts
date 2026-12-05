@@ -10,11 +10,12 @@ import {
 import {
   signAccessToken,
   signRefreshToken,
+  verifyAccessToken,
   verifyRefreshToken,
 } from "../../common/utils/jwt";
 import { runInTransaction } from "../../common/utils/transaction";
-import { deleteCache } from "../../redis/redis.service";
-import { REDIS_KEYS } from "../../redis/redis.keys";
+import { deleteCache, redis } from "../../redis/redis.service";
+import { REDIS_KEYS, REDIS_TTL } from "../../redis/redis.keys";
 import { logger } from "../../common/utils/logger";
 
 const REFRESH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -273,14 +274,38 @@ export const refreshTokenService = async (
 };
 
 export const logoutUserService = async ({
+  accessToken,
   refreshToken,
   userId,
 }: {
+  accessToken?: string;
   refreshToken?: string;
   userId?: string;
 }) => {
   const now = new Date();
   let resolvedUserId = userId;
+
+  if (accessToken) {
+    if (!resolvedUserId) {
+      try {
+        const decoded = verifyAccessToken(accessToken);
+        resolvedUserId = decoded.userId;
+      } catch {
+        // Expired or invalid token still gets blacklisted
+      }
+    }
+
+    try {
+      await redis.set(
+        REDIS_KEYS.TOKEN_BLACKLIST(accessToken),
+        "1",
+        "EX",
+        REDIS_TTL.SESSION
+      );
+    } catch (err) {
+      logger.warn("redis_token_blacklist_failed", { error: err });
+    }
+  }
 
   if (refreshToken) {
     const tokenHash = hashRefreshToken(refreshToken);
