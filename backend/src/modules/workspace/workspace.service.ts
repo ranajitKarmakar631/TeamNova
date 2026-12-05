@@ -55,19 +55,22 @@ export const createWorkspaceService = async (
     owner: user._id,
   });
 
-  await workspace.save();
+  await runInTransaction(async (session) => {
+    const opts = session ? { session } : undefined;
+    await workspace.save(opts);
 
-  const member = new MemberModel({
-    userId: user._id,
-    workspaceId: workspace._id,
-    role: ownerRole._id,
-    joinedAt: new Date(),
+    const member = new MemberModel({
+      userId: user._id,
+      workspaceId: workspace._id,
+      role: ownerRole._id,
+      joinedAt: new Date(),
+    });
+
+    await member.save(opts);
+
+    user.currentWorkspace = workspace._id as mongoose.Types.ObjectId;
+    await user.save(opts);
   });
-
-  await member.save();
-
-  user.currentWorkspace = workspace._id as mongoose.Types.ObjectId;
-  await user.save();
 
   await deleteCache(
     REDIS_KEYS.WORKSPACE_MEMBERS(workspace._id.toString()),
@@ -88,6 +91,7 @@ export const getAllWorkspacesUserIsMemberService = async (userId: string) => {
   const memberships = await MemberModel.find({ userId })
     .populate("workspaceId")
     .select("-password")
+    .lean()
     .exec();
 
   // Extract workspace details from memberships
@@ -97,7 +101,7 @@ export const getAllWorkspacesUserIsMemberService = async (userId: string) => {
 };
 
 export const getWorkspaceByIdService = async (workspaceId: string) => {
-  const workspace = await WorkspaceModel.findById(workspaceId);
+  const workspace = await WorkspaceModel.findById(workspaceId).lean();
 
   if (!workspace) {
     throw new NotFoundException("Workspace not found");
@@ -105,10 +109,13 @@ export const getWorkspaceByIdService = async (workspaceId: string) => {
 
   const members = await MemberModel.find({
     workspaceId,
-  }).populate("role");
+  })
+    .select("userId role joinedAt")
+    .populate("role", "name permissions")
+    .lean();
 
   const workspaceWithMembers = {
-    ...workspace.toObject(),
+    ...workspace,
     members,
   };
 
@@ -130,7 +137,8 @@ export const getWorkspaceMembersService = async (workspaceId: string) => {
     workspaceId,
   })
     .populate("userId", "name email profilePicture")
-    .populate("role", "name");
+    .populate("role", "name")
+    .lean();
 
   const roles = await RoleModel.find(
     {
@@ -165,26 +173,34 @@ export const getWorkspaceAnalyticsService = async (workspaceId: string) => {
   }
 
   const currentDate = new Date();
+  const wsObjectId = new mongoose.Types.ObjectId(workspaceId);
 
-  const totalTasks = await TaskModel.countDocuments({
-    workspace: workspaceId,
-  });
-
-  const overdueTasks = await TaskModel.countDocuments({
-    workspace: workspaceId,
-    dueDate: { $lt: currentDate },
-    status: { $ne: TaskStatusEnum.DONE },
-  });
-
-  const completedTasks = await TaskModel.countDocuments({
-    workspace: workspaceId,
-    status: TaskStatusEnum.DONE,
-  });
+  const [facetResult] = await TaskModel.aggregate([
+    { $match: { workspace: wsObjectId } },
+    {
+      $facet: {
+        totalTasks: [{ $count: "count" }],
+        overdueTasks: [
+          {
+            $match: {
+              dueDate: { $lt: currentDate },
+              status: { $ne: TaskStatusEnum.DONE },
+            },
+          },
+          { $count: "count" },
+        ],
+        completedTasks: [
+          { $match: { status: TaskStatusEnum.DONE } },
+          { $count: "count" },
+        ],
+      },
+    },
+  ]);
 
   const analytics = {
-    totalTasks,
-    overdueTasks,
-    completedTasks,
+    totalTasks: facetResult?.totalTasks?.[0]?.count ?? 0,
+    overdueTasks: facetResult?.overdueTasks?.[0]?.count ?? 0,
+    completedTasks: facetResult?.completedTasks?.[0]?.count ?? 0,
   };
 
   const result = { analytics };
@@ -294,20 +310,10 @@ export const removeWorkspaceMemberService = async (
       { workspace: workspaceId, recipient: member.userId },
       opts
     );
-    const workspaceCommentIds = await CommentModel.find(
-      { workspace: workspace._id },
-      "_id",
+    await CommentReactionModel.deleteMany(
+      { workspaceId: workspace._id, userId: member.userId },
       opts
-    ).lean();
-    if (workspaceCommentIds.length > 0) {
-      await CommentReactionModel.deleteMany(
-        {
-          user: member.userId,
-          comment: { $in: workspaceCommentIds.map((c) => c._id) },
-        },
-        opts
-      );
-    }
+    );
 
     // 4. Unassign any tasks in this workspace assigned to this user
     await TaskModel.updateMany(
@@ -368,6 +374,16 @@ export const updateWorkspaceByIdService = async (
     workspace.description = description;
   }
   await workspace.save();
+
+  // Invalidate workspace analytics and cached member user profiles (currentWorkspace name/description)
+  const workspaceMembers = await MemberModel.find({ workspaceId })
+    .select("userId")
+    .lean();
+  const cacheKeysToDelete = [
+    REDIS_KEYS.WORKSPACE_ANALYTICS(workspaceId),
+    ...workspaceMembers.map((m) => REDIS_KEYS.USER_PROFILE(m.userId.toString())),
+  ];
+  await deleteCache(...cacheKeysToDelete);
 
   return {
     workspace,

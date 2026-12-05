@@ -1,4 +1,5 @@
 import { z } from "zod";
+import mongoose from "mongoose";
 import {
   AssociationRoles,
   AssociationScope,
@@ -6,6 +7,20 @@ import {
   AssociationScopeType,
 } from "../../common/enums/association.enum";
 import { AssociationStatus, AssociationStatusType } from "./association.model";
+
+const objectIdSchema = (label: string) =>
+  z
+    .string()
+    .trim()
+    .min(1, `${label} is required`)
+    .refine((val) => mongoose.isValidObjectId(val), `Invalid ${label}`);
+
+const optionalObjectIdSchema = (label: string) =>
+  z
+    .string()
+    .trim()
+    .refine((val) => val === "" || mongoose.isValidObjectId(val), `Invalid ${label}`)
+    .optional();
 
 export const scopeTypeSchema = z.nativeEnum(AssociationScope as any).or(
   z.enum([AssociationScope.TEAM, AssociationScope.PROJECT])
@@ -26,11 +41,11 @@ export const statusSchema = z.enum([
 
 export const assignMemberSchema = z
   .object({
-    workspaceId: z.string().trim().min(1, "Workspace ID is required"),
+    workspaceId: objectIdSchema("Workspace ID"),
     scopeType: scopeTypeSchema,
-    scopeId: z.string().trim().min(1, "Scope ID is required"),
-    memberId: z.string().trim().optional(),
-    userId: z.string().trim().optional(),
+    scopeId: objectIdSchema("Scope ID"),
+    memberId: optionalObjectIdSchema("Member ID"),
+    userId: optionalObjectIdSchema("User ID"),
     role: roleSchema.default(AssociationRoles.MEMBER),
   })
   .refine((data) => Boolean(data.memberId || data.userId), {
@@ -40,11 +55,11 @@ export const assignMemberSchema = z
 
 export const updateMemberRoleSchema = z
   .object({
-    workspaceId: z.string().trim().min(1, "Workspace ID is required"),
+    workspaceId: objectIdSchema("Workspace ID"),
     scopeType: scopeTypeSchema,
-    scopeId: z.string().trim().min(1, "Scope ID is required"),
-    memberId: z.string().trim().optional(),
-    userId: z.string().trim().optional(),
+    scopeId: objectIdSchema("Scope ID"),
+    memberId: optionalObjectIdSchema("Member ID"),
+    userId: optionalObjectIdSchema("User ID"),
     role: roleSchema,
   })
   .refine((data) => Boolean(data.memberId || data.userId), {
@@ -54,11 +69,11 @@ export const updateMemberRoleSchema = z
 
 export const removeMemberSchema = z
   .object({
-    workspaceId: z.string().trim().min(1, "Workspace ID is required"),
+    workspaceId: objectIdSchema("Workspace ID"),
     scopeType: scopeTypeSchema,
-    scopeId: z.string().trim().min(1, "Scope ID is required"),
-    memberId: z.string().trim().optional(),
-    userId: z.string().trim().optional(),
+    scopeId: objectIdSchema("Scope ID"),
+    memberId: optionalObjectIdSchema("Member ID"),
+    userId: optionalObjectIdSchema("User ID"),
   })
   .refine((data) => Boolean(data.memberId || data.userId), {
     message: "Either memberId or userId must be provided",
@@ -71,32 +86,32 @@ export const updateAssociationByIdSchema = z.object({
 });
 
 export const getScopeMembersQuerySchema = z.object({
-  workspaceId: z.string().trim().min(1, "Workspace ID is required"),
+  workspaceId: objectIdSchema("Workspace ID"),
   status: statusSchema.optional().default(AssociationStatus.ACTIVE),
   role: roleSchema.optional(),
   search: z.string().trim().optional(),
 });
 
 export const getAvailableScopeMembersQuerySchema = z.object({
-  workspaceId: z.string().trim().min(1, "Workspace ID is required"),
+  workspaceId: objectIdSchema("Workspace ID"),
   search: z.string().trim().optional(),
 });
 
 export const getUserAssociationsQuerySchema = z.object({
-  workspaceId: z.string().trim().min(1, "Workspace ID is required"),
-  memberId: z.string().trim().optional(),
-  userId: z.string().trim().optional(),
+  workspaceId: objectIdSchema("Workspace ID"),
+  memberId: optionalObjectIdSchema("Member ID"),
+  userId: optionalObjectIdSchema("User ID"),
   scopeType: scopeTypeSchema.optional(),
   status: statusSchema.optional().default(AssociationStatus.ACTIVE),
 });
 
 export const scopeParamsSchema = z.object({
   scopeType: scopeTypeSchema,
-  scopeId: z.string().trim().min(1, "Scope ID is required"),
+  scopeId: objectIdSchema("Scope ID"),
 });
 
 export const associationIdParamSchema = z.object({
-  id: z.string().trim().min(1, "Association ID is required"),
+  id: objectIdSchema("Association ID"),
 });
 
 export type AssignMemberInput = z.infer<typeof assignMemberSchema>;

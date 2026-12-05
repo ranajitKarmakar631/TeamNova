@@ -16,7 +16,11 @@ import AssociationModel, {
 import MemberModel from "../member/member.model";
 import CommentModel from "../comment/comment.model";
 import CommentReactionModel from "../comment/comment-reaction.model";
-import { resolveMember } from "../association/association.service";
+import {
+  bulkUpsertScopeAssociations,
+  resolveMember,
+  resolveMembersBatch,
+} from "../association/association.service";
 import { getJsonCache, setJsonCache, deleteCache } from "../../redis/redis.service";
 import { REDIS_KEYS, REDIS_TTL } from "../../redis/redis.keys";
 import { escapeRegExp } from "../../common/utils/regex";
@@ -146,39 +150,15 @@ export const createProjectService = async (
         status: "ACTIVE",
       });
 
-      // Associate initial team members with their selected roles
+      // Associate initial team members with their selected roles in bulk
       if (body.newTeam.members && Array.isArray(body.newTeam.members) && body.newTeam.members.length > 0) {
-        for (const m of body.newTeam.members) {
-          try {
-            const member = await resolveMember(workspaceId, m.memberId, m.userId);
-            if (member) {
-              await AssociationModel.findOneAndUpdate(
-                {
-                  memberId: member._id,
-                  workspaceId,
-                  scopeType: AssociationScope.TEAM,
-                  scopeId: teamDoc._id,
-                },
-                {
-                  $setOnInsert: {
-                    memberId: member._id,
-                    workspaceId,
-                    scopeType: AssociationScope.TEAM,
-                    scopeId: teamDoc._id,
-                    joinedAt: new Date(),
-                  },
-                  $set: {
-                    status: AssociationStatus.ACTIVE,
-                    role: m.role || AssociationRoles.MEMBER,
-                  },
-                },
-                { upsert: true, new: true }
-              );
-            }
-          } catch (err) {
-            console.error("Failed to associate member to new team:", err);
-          }
-        }
+        const resolvedTeamMembers = await resolveMembersBatch(workspaceId, body.newTeam.members);
+        await bulkUpsertScopeAssociations(
+          workspaceId,
+          AssociationScope.TEAM,
+          teamDoc._id,
+          resolvedTeamMembers
+        );
       }
     resolvedTeamIds.push(teamDoc._id);
   }
@@ -262,44 +242,20 @@ export const createProjectService = async (
     }
   }
 
-  // 4. Associate initial members if provided
+  // 4. Associate initial members in bulk if provided
   if (body.members && Array.isArray(body.members) && body.members.length > 0) {
-    for (const memberItem of body.members) {
-      try {
-        const member = await resolveMember(
-          workspaceId,
-          memberItem.memberId,
-          memberItem.userId
-        );
-        if (member && (!leadMemberDoc || String((member as any)._id) !== String((leadMemberDoc as any)?._id))) {
-          await AssociationModel.findOneAndUpdate(
-            {
-              memberId: member._id,
-              workspaceId,
-              scopeType: AssociationScope.PROJECT,
-              scopeId: project._id,
-            },
-            {
-              $setOnInsert: {
-                memberId: member._id,
-                workspaceId,
-                scopeType: AssociationScope.PROJECT,
-                scopeId: project._id,
-                role: memberItem.role || AssociationRoles.MEMBER,
-                joinedAt: new Date(),
-              },
-              $set: {
-                status: AssociationStatus.ACTIVE,
-                role: memberItem.role || AssociationRoles.MEMBER,
-              },
-            },
-            { upsert: true, new: true }
-          );
-        }
-      } catch (err) {
-        console.error("Failed to associate member during project creation:", err);
-      }
-    }
+    const resolvedProjectMembers = await resolveMembersBatch(workspaceId, body.members);
+    const filteredProjectMembers = leadMemberDoc
+      ? resolvedProjectMembers.filter(
+          (r) => String(r.member._id) !== String((leadMemberDoc as any)._id)
+        )
+      : resolvedProjectMembers;
+    await bulkUpsertScopeAssociations(
+      workspaceId,
+      AssociationScope.PROJECT,
+      project._id as mongoose.Types.ObjectId,
+      filteredProjectMembers
+    );
   }
 
   const populatedProject = await ProjectModel.findById(project._id)
@@ -729,16 +685,20 @@ export const deleteProjectService = async (
     const opts = session ? { session } : undefined;
     await project.deleteOne(opts);
 
-    await TaskModel.deleteMany({ project: project._id }, opts);
-
-    const projectComments = await CommentModel.find(
+    const projectTaskIds = await TaskModel.find(
       { project: project._id },
       "_id",
       opts
     ).lean();
-    if (projectComments.length > 0) {
+
+    await TaskModel.deleteMany({ project: project._id }, opts);
+
+    if (projectTaskIds.length > 0) {
       await CommentReactionModel.deleteMany(
-        { comment: { $in: projectComments.map((c) => c._id) } },
+        {
+          workspaceId: project.workspace,
+          taskId: { $in: projectTaskIds.map((t) => t._id) },
+        },
         opts
       );
     }

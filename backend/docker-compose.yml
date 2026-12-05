@@ -49,9 +49,9 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3000}
       RUN_IN_PROCESS_WORKERS: "false"
-      SESSION_SECRET: ${SESSION_SECRET:-dev_only_replace_with_32_plus_char_session_secret}
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev_only_replace_with_32_plus_char_access_secret}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-dev_only_replace_with_32_plus_char_refresh_secret}
+      SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET is required}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET is required}
       SMTP_HOST: ${SMTP_HOST:-localhost}
       SMTP_PORT: ${SMTP_PORT:-1025}
       SMTP_USER: ${SMTP_USER:-}

@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import mongoose from "mongoose";
 import { asyncHandler } from "../../common/middlewares/asyncHandler.middleware";
 import { z } from "zod";
 import { HTTPSTATUS } from "../../config/http.config";
@@ -27,10 +28,17 @@ export const joinWorkspaceController = asyncHandler(
   }
 );
 
+const objectIdParamSchema = z
+  .string()
+  .trim()
+  .refine((val) => mongoose.isValidObjectId(val), {
+    message: "Invalid ID format",
+  });
+
 export const getMemberDetailsController = asyncHandler(
   async (req: Request, res: Response) => {
-    const workspaceId = z.string().parse(req.params.workspaceId);
-    const memberId = z.string().parse(req.params.memberId);
+    const workspaceId = objectIdParamSchema.parse(req.params.workspaceId);
+    const memberId = objectIdParamSchema.parse(req.params.memberId);
     const currentUserId = req.user?._id?.toString()!;
 
     const details = await getMemberDetailsInWorkspaceService(

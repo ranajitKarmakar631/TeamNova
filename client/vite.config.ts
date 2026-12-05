@@ -63,13 +63,16 @@ export default defineConfig({
             return "vendor-ui-utils";
           }
           if (
+            normalized.includes("/node_modules/emoji-mart/") ||
+            normalized.includes("/node_modules/@emoji-mart/")
+          ) {
+            return "vendor-emoji";
+          }
+          if (
             normalized.includes("/node_modules/socket.io-client/") ||
             normalized.includes("/node_modules/engine.io-client/")
           ) {
             return "vendor-socket";
-          }
-          if (normalized.includes("/node_modules/")) {
-            return "vendor-misc";
           }
           return undefined;
         },

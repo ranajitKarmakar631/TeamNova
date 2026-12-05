@@ -834,12 +834,7 @@ export const deleteTaskService = async (
   await task.deleteOne();
 
   // Clean up all comments and reactions associated with this task to prevent orphaned records
-  const taskComments = await CommentModel.find({ task: task._id }, "_id").lean();
-  if (taskComments.length > 0) {
-    await CommentReactionModel.deleteMany({
-      comment: { $in: taskComments.map((c) => c._id) },
-    });
-  }
+  await CommentReactionModel.deleteMany({ taskId: task._id });
   await CommentModel.deleteMany({ task: task._id });
 
   if (task.project) {

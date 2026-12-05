@@ -15,7 +15,7 @@ import {
 } from "../modules/meeting/meeting.validation";
 import { MeetingAudience } from "../modules/meeting/meeting.enum";
 import { projectIdSchema, teamIdParamSchema } from "../modules/project/project.validation";
-import { taskIdSchema } from "../modules/task/task.validation";
+import { taskIdSchema, getAllTasksQuerySchema } from "../modules/task/task.validation";
 import { workspaceIdSchema, changeRoleSchema } from "../modules/workspace/workspace.validation";
 import {
   createBulkEmailInviteSchema,
@@ -23,6 +23,15 @@ import {
   revokeInviteParamSchema,
 } from "../modules/invite/invite.validation";
 import { refreshTokenController } from "../modules/auth/auth.controller";
+import { verifyUserService } from "../modules/auth/auth.service";
+import AccountModel from "../modules/auth/account.model";
+import UserModel from "../modules/user/user.model";
+import MemberModel from "../modules/member/member.model";
+import ProjectModel from "../modules/project/project.model";
+import WorkspaceModel from "../modules/workspace/workspace.model";
+import AssociationModel from "../modules/association/association.model";
+import { assignMemberToScopeService } from "../modules/association/association.service";
+import { AssociationRoles, AssociationScope, WorkspaceRoles } from "../common/enums/association.enum";
 import { UnauthorizedException } from "../common/utils/appError";
 
 describe("Security Hardening & Input Validation Suite", () => {
@@ -171,5 +180,122 @@ describe("Security Hardening & Input Validation Suite", () => {
 
     assert.equal(errors.length, 1);
     assert.ok(errors[0] instanceof UnauthorizedException);
+  });
+
+  test("CRIT-01: verifyUserService rejects incorrect passwords and accepts valid passwords", async () => {
+    const origAccountFindOne = AccountModel.findOne;
+    const origUserFindOne = UserModel.findOne;
+
+    try {
+      (AccountModel as any).findOne = async () => ({ _id: "acc-1" });
+      (UserModel as any).findOne = () => ({
+        select: async () => ({
+          _id: validId,
+          email: "user@example.com",
+          isActive: true,
+          comparePassword: async (pw: string) => pw === "CorrectPass123!",
+        }),
+      });
+
+      await assert.rejects(
+        () => verifyUserService({ email: "user@example.com", password: "WrongPassword" }),
+        (err: unknown) =>
+          err instanceof UnauthorizedException &&
+          err.message === "Invalid email or password"
+      );
+
+      const user = await verifyUserService({
+        email: "user@example.com",
+        password: "CorrectPass123!",
+      });
+      assert.equal(user.email, "user@example.com");
+    } finally {
+      (AccountModel as any).findOne = origAccountFindOne;
+      (UserModel as any).findOne = origUserFindOne;
+    }
+  });
+
+  test("HIGH-01: assignMemberToScopeService blocks EMPLOYEE self-assignment into unauthorized project", async () => {
+    const origWorkspaceFindById = WorkspaceModel.findById;
+    const origWorkspaceExists = WorkspaceModel.exists;
+    const origProjectFindOne = ProjectModel.findOne;
+    const origMemberFindOne = MemberModel.findOne;
+    const origAssocFindOne = AssociationModel.findOne;
+    const creatorId = new mongoose.Types.ObjectId().toString();
+    const employeeUserId = new mongoose.Types.ObjectId().toString();
+    const projectId = new mongoose.Types.ObjectId().toString();
+
+    try {
+      (WorkspaceModel as any).findById = () => {
+        const ws = { _id: validId, name: "Test WS" };
+        return Object.assign(Promise.resolve(ws), { lean: async () => ws });
+      };
+      (WorkspaceModel as any).exists = async () => ({ _id: validId });
+      (ProjectModel as any).findOne = () => {
+        const doc = { _id: projectId, workspace: validId, createdBy: creatorId, teams: [] };
+        return Object.assign(Promise.resolve(doc), { lean: async () => doc });
+      };
+      (MemberModel as any).findOne = () => {
+        const doc = {
+          _id: new mongoose.Types.ObjectId(),
+          userId: employeeUserId,
+          workspaceId: validId,
+          role: { name: WorkspaceRoles.EMPLOYEE },
+        };
+        const p = Promise.resolve(doc);
+        const queryObj: any = {
+          then: p.then.bind(p),
+          catch: p.catch.bind(p),
+          finally: p.finally.bind(p),
+          lean: async () => doc,
+          populate: () => queryObj,
+        };
+        return queryObj;
+      };
+      (AssociationModel as any).findOne = () =>
+        Object.assign(Promise.resolve(null), { lean: async () => null });
+
+      await assert.rejects(
+        () =>
+          assignMemberToScopeService(employeeUserId, {
+            workspaceId: validId,
+            scopeType: AssociationScope.PROJECT,
+            scopeId: projectId,
+            userId: employeeUserId,
+            role: AssociationRoles.MEMBER,
+          }),
+        (err: unknown) => err instanceof UnauthorizedException
+      );
+    } finally {
+      (WorkspaceModel as any).findById = origWorkspaceFindById;
+      (WorkspaceModel as any).exists = origWorkspaceExists;
+      (ProjectModel as any).findOne = origProjectFindOne;
+      (MemberModel as any).findOne = origMemberFindOne;
+      (AssociationModel as any).findOne = origAssocFindOne;
+    }
+  });
+
+  test("MED-02: getAllTasksQuerySchema rejects NoSQL operator objects and accepts valid CSV filters", () => {
+    assert.equal(
+      getAllTasksQuerySchema.safeParse({
+        status: { $ne: "DONE" },
+      }).success,
+      false
+    );
+    assert.equal(
+      getAllTasksQuerySchema.safeParse({
+        projectId: "not-an-object-id",
+      }).success,
+      false
+    );
+    assert.equal(
+      getAllTasksQuerySchema.safeParse({
+        projectId: validId,
+        status: "TODO,IN_PROGRESS",
+        pageSize: "20",
+        pageNumber: "1",
+      }).success,
+      true
+    );
   });
 });

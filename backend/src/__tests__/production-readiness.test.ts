@@ -2,7 +2,6 @@ import test, { after, afterEach, describe } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import net from "node:net";
-import { Duplex } from "node:stream";
 import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
 import { NextFunction, Request, Response } from "express";
@@ -70,11 +69,10 @@ describe("Production Readiness Suite", () => {
   });
 
   after(async () => {
-    await Promise.allSettled([
-      closeMeetingReminderQueue(),
-      closeNotificationQueue(),
-    ]);
-    redis.disconnect();
+    await closeMeetingReminderQueue().catch(() => undefined);
+    await closeNotificationQueue().catch(() => undefined);
+    await redis.quit().catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 150));
   });
 
   test("buildAppConfig enforces strong production secrets and MONGO_URI", () => {
@@ -339,90 +337,34 @@ describe("Production Readiness Suite", () => {
   });
 
   test("Express app mounts /health/live, /api/v1, and legacy /api paths with correlation headers", async () => {
-    const invokeExpressApp = async (
-      method: string,
-      url: string,
-      headers: Record<string, string> = {}
-    ) => {
-      const socket = new Duplex({
-        read() {
-          this.push(null);
-        },
-        write(_chunk, _encoding, cb) {
-          cb();
-        },
-      }) as unknown as net.Socket;
-      Object.assign(socket, { remoteAddress: "127.0.0.1", encrypted: false });
-
-      const req = new http.IncomingMessage(socket);
-      req.method = method;
-      req.url = url;
-      req.headers = { host: "127.0.0.1", ...headers };
-      req.push(null);
-
-      const res = new http.ServerResponse(req);
-      const chunks: Buffer[] = [];
-      const origWrite = res.write.bind(res);
-      const origEnd = res.end.bind(res);
-
-      res.write = ((chunk: unknown, encoding?: BufferEncoding, cb?: (error: Error | null | undefined) => void) => {
-        if (chunk) {
-          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
-        }
-        return origWrite(chunk, encoding as any, cb);
-      }) as typeof res.write;
-
-      return await new Promise<{
-        status: number;
-        headers: http.OutgoingHttpHeaders;
-        body: unknown;
-      }>((resolve, reject) => {
-        res.end = ((chunk?: unknown, encoding?: BufferEncoding, cb?: () => void) => {
-          if (chunk && typeof chunk !== "function") {
-            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
-          }
-          return origEnd(chunk as any, encoding as any, cb);
-        }) as typeof res.end;
-
-        res.on("finish", () => {
-          const raw = Buffer.concat(chunks).toString("utf8");
-          let parsed: unknown = raw;
-          try {
-            parsed = raw ? JSON.parse(raw) : null;
-          } catch {
-            // Keep raw text when response isn't JSON
-          }
-          resolve({
-            status: res.statusCode,
-            headers: res.getHeaders(),
-            body: parsed,
-          });
-        });
-
-        (app as unknown as (
-          r: http.IncomingMessage,
-          s: http.ServerResponse,
-          done: (err?: unknown) => void
-        ) => void)(req, res, (err?: unknown) => {
-          if (err) reject(err);
-        });
-      });
-    };
-
-    const liveRes = await invokeExpressApp("GET", "/health/live", {
-      "x-request-id": "probe-req-1",
+    const testServer = http.createServer(app);
+    await new Promise<void>((resolve) => {
+      testServer.listen(0, "127.0.0.1", () => resolve());
     });
-    assert.equal(liveRes.status, 200);
-    assert.equal(liveRes.headers["x-request-id"], "probe-req-1");
-    assert.equal(liveRes.headers["x-frame-options"], "DENY");
+    const addr = testServer.address() as net.AddressInfo;
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
 
-    const legacyLive = await invokeExpressApp("GET", "/api/health/live");
-    assert.equal(legacyLive.status, 200);
+    try {
+      const liveRes = await fetch(`${baseUrl}/health/live`, {
+        headers: { "x-request-id": "probe-req-1" },
+      });
+      assert.equal(liveRes.status, 200);
+      assert.equal(liveRes.headers.get("x-request-id"), "probe-req-1");
+      assert.equal(liveRes.headers.get("x-frame-options"), "DENY");
 
-    const v1Protected = await invokeExpressApp("GET", "/api/v1/workspaces/all");
-    assert.equal(v1Protected.status, 401);
+      const legacyLive = await fetch(`${baseUrl}/api/health/live`);
+      assert.equal(legacyLive.status, 200);
 
-    const legacyProtected = await invokeExpressApp("GET", "/api/workspace/all");
-    assert.equal(legacyProtected.status, 401);
+      const v1Protected = await fetch(`${baseUrl}/api/v1/workspaces/all`);
+      assert.equal(v1Protected.status, 401);
+
+      const legacyProtected = await fetch(`${baseUrl}/api/workspace/all`);
+      assert.equal(legacyProtected.status, 401);
+    } finally {
+      testServer.closeAllConnections();
+      await new Promise<void>((resolve) => {
+        testServer.close(() => resolve());
+      });
+    }
   });
 });

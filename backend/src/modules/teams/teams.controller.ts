@@ -119,31 +119,44 @@ export class TeamController {
       );
       roleGuard(role, [Permissions.TEAM_READ]);
 
-      const rawProjectId = (req.query.projectId || req.params.projectId) as
-        | string
-        | undefined;
+      const parsedQuery = z
+        .object({
+          projectId: z
+            .string()
+            .trim()
+            .refine((val) => val === "" || mongoose.isValidObjectId(val), "Invalid project ID")
+            .optional(),
+          keyword: z.string().trim().max(200).optional(),
+          status: z.string().trim().max(100).optional(),
+          onlyMyTeams: z.string().trim().optional(),
+          view: z.string().trim().optional(),
+          pageSize: z.coerce.number().int().min(1).max(100).optional(),
+          pageNumber: z.coerce.number().int().min(1).optional(),
+        })
+        .parse(req.query);
+
+      const rawProjectId =
+        parsedQuery.projectId ||
+        (req.params.projectId ? String(req.params.projectId) : undefined);
       if (rawProjectId && !mongoose.isValidObjectId(rawProjectId)) {
         throw new BadRequestException("Invalid project ID");
       }
 
       const filters = {
-        keyword: req.query.keyword as string | undefined,
-        status: req.query.status
-          ? (req.query.status as string).split(",")
+        keyword: parsedQuery.keyword || undefined,
+        status: parsedQuery.status
+          ? parsedQuery.status.split(",").filter(Boolean)
           : undefined,
         onlyMyTeams:
-          req.query.onlyMyTeams === "true" || req.query.view === "MY",
+          parsedQuery.onlyMyTeams === "true" || parsedQuery.view === "MY",
         userId: userId.toString(),
         projectId: rawProjectId,
         userRole: role,
       };
 
       const pagination = {
-        pageSize: Math.min(
-          Math.max(parseInt(req.query.pageSize as string) || 10, 1),
-          100
-        ),
-        pageNumber: Math.max(parseInt(req.query.pageNumber as string) || 1, 1),
+        pageSize: parsedQuery.pageSize ?? 10,
+        pageNumber: parsedQuery.pageNumber ?? 1,
       };
 
       const result = await this.teamService.getAllTeams(

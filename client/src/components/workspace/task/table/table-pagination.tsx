@@ -50,8 +50,12 @@ export function DataTablePagination<TData>({
     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 px-2">
       {/* Showing X to Y of Z Rows */}
       <div className="flex-1 text-sm text-muted-foreground">
-        Showing {(pageNumber - 1) * pageSize + 1}-
-        {Math.min(pageNumber * pageSize, totalCount)} of {totalCount}
+        {totalCount === 0
+          ? "Showing 0 of 0"
+          : `Showing ${(pageNumber - 1) * pageSize + 1}-${Math.min(
+              pageNumber * pageSize,
+              totalCount
+            )} of ${totalCount}`}
       </div>
       <div className="flex flex-col lg:flex-row lg:items-center space-y-2 lg:space-x-8 lg:space-y-0">
         {/* Rows Per Page Selector */}
@@ -77,7 +81,7 @@ export function DataTablePagination<TData>({
         {/* Page Info */}
         <div className="flex items-center">
           <div className="flex lg:w-[100px] items-center justify-center text-sm font-medium">
-            Page {pageIndex + 1} of {pageCount}
+            Page {totalCount === 0 ? 0 : pageIndex + 1} of {pageCount}
           </div>
 
           {/* Pagination Controls */}

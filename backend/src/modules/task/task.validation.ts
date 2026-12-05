@@ -64,3 +64,33 @@ export const updateTaskSchema = z.object({
   teamId: teamIdSchema,
   team: teamIdSchema,
 });
+
+const csvObjectIdsSchema = z
+  .string()
+  .trim()
+  .refine(
+    (val) =>
+      val === "" ||
+      val
+        .split(",")
+        .filter(Boolean)
+        .every((id) => mongoose.isValidObjectId(id.trim())),
+    "Invalid ID list"
+  )
+  .optional();
+
+export const getAllTasksQuerySchema = z.object({
+  projectId: z
+    .string()
+    .trim()
+    .refine((val) => val === "" || mongoose.isValidObjectId(val), "Invalid Project ID")
+    .optional(),
+  teamId: csvObjectIdsSchema,
+  status: z.string().trim().max(200).optional(),
+  priority: z.string().trim().max(200).optional(),
+  assignedTo: csvObjectIdsSchema,
+  keyword: z.string().trim().max(200).optional(),
+  dueDate: z.string().trim().max(64).optional(),
+  pageSize: z.coerce.number().int().min(1).max(100).optional(),
+  pageNumber: z.coerce.number().int().min(1).optional(),
+});

@@ -14,7 +14,10 @@ import {
 } from "../../common/enums/association.enum";
 import { escapeRegExp } from "../../common/utils/regex";
 import MemberModel from "../member/member.model";
-import { resolveMember } from "../association/association.service";
+import {
+  bulkUpsertScopeAssociations,
+  resolveMembersBatch,
+} from "../association/association.service";
 
 export class TeamService {
   private model: typeof TeamModel;
@@ -59,48 +62,47 @@ export class TeamService {
       throw new AppError("Team with this name already exists in this project", 400);
     }
 
-    // Check member duplicates if initial members provided:
-    // No member should already be in the project (independently or in another team under this project)
-    if (members && Array.isArray(members) && members.length > 0) {
-      for (const memberItem of members) {
-        const member = await resolveMember(workspaceId, memberItem.memberId, memberItem.userId);
-        if (member) {
-          // Check if already in project independently
-          const directAssoc = await AssociationModel.findOne({
-            memberId: member._id,
-            workspaceId,
-            scopeType: AssociationScope.PROJECT,
-            scopeId: project._id,
-            status: AssociationStatus.ACTIVE,
-          });
-          if (directAssoc) {
-            throw new AppError(
-              "Member is already assigned to this project independently. Duplicate memberships are not allowed.",
-              400
-            );
-          }
+    // Batch-resolve initial members and verify no duplicate project/team memberships
+    const resolvedMembers =
+      members && Array.isArray(members) && members.length > 0
+        ? await resolveMembersBatch(workspaceId, members)
+        : [];
 
-          // Check if already in another team under this project
-          const otherTeams = await this.model.find({
-            workspaceId,
-            projectId,
-          }).select("_id");
-          const otherTeamIds = otherTeams.map((t) => t._id);
-          if (otherTeamIds.length > 0) {
-            const teamAssoc = await AssociationModel.findOne({
-              memberId: member._id,
-              workspaceId,
-              scopeType: AssociationScope.TEAM,
-              scopeId: { $in: otherTeamIds },
-              status: AssociationStatus.ACTIVE,
-            });
-            if (teamAssoc) {
-              throw new AppError(
-                "Member is already part of another team in this project. Duplicate memberships are not allowed.",
-                400
-              );
-            }
-          }
+    if (resolvedMembers.length > 0) {
+      const memberIds = resolvedMembers.map((r) => r.member._id);
+      const otherTeams = await this.model
+        .find({ workspaceId, projectId })
+        .select("_id")
+        .lean();
+      const otherTeamIds = otherTeams.map((t) => t._id);
+
+      const existingDirect = await AssociationModel.exists({
+        memberId: { $in: memberIds },
+        workspaceId,
+        scopeType: AssociationScope.PROJECT,
+        scopeId: project._id,
+        status: AssociationStatus.ACTIVE,
+      });
+      if (existingDirect) {
+        throw new AppError(
+          "Member is already assigned to this project independently. Duplicate memberships are not allowed.",
+          400
+        );
+      }
+
+      if (otherTeamIds.length > 0) {
+        const existingTeamAssoc = await AssociationModel.exists({
+          memberId: { $in: memberIds },
+          workspaceId,
+          scopeType: AssociationScope.TEAM,
+          scopeId: { $in: otherTeamIds },
+          status: AssociationStatus.ACTIVE,
+        });
+        if (existingTeamAssoc) {
+          throw new AppError(
+            "Member is already part of another team in this project. Duplicate memberships are not allowed.",
+            400
+          );
         }
       }
     }
@@ -119,44 +121,14 @@ export class TeamService {
       $addToSet: { teams: team._id },
     });
 
-    // 2. Associate initial members if provided
-    if (members && Array.isArray(members) && members.length > 0) {
-      for (const memberItem of members) {
-        try {
-          const member = await resolveMember(
-            workspaceId,
-            memberItem.memberId,
-            memberItem.userId
-          );
-          if (member) {
-            await AssociationModel.findOneAndUpdate(
-              {
-                memberId: member._id,
-                workspaceId,
-                scopeType: AssociationScope.TEAM,
-                scopeId: team._id,
-              },
-              {
-                $setOnInsert: {
-                  memberId: member._id,
-                  workspaceId,
-                  scopeType: AssociationScope.TEAM,
-                  scopeId: team._id,
-                  role: memberItem.role || AssociationRoles.MEMBER,
-                  joinedAt: new Date(),
-                },
-                $set: {
-                  status: AssociationStatus.ACTIVE,
-                  role: memberItem.role || AssociationRoles.MEMBER,
-                },
-              },
-              { upsert: true, new: true }
-            );
-          }
-        } catch (err) {
-          console.error("Failed to associate member during team creation:", err);
-        }
-      }
+    // 2. Associate initial members in bulk
+    if (resolvedMembers.length > 0) {
+      await bulkUpsertScopeAssociations(
+        workspaceId,
+        AssociationScope.TEAM,
+        team._id,
+        resolvedMembers
+      );
     }
 
     return team;

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   Bell,
   CheckCheck,
@@ -36,13 +36,7 @@ export const NotificationBell: React.FC = () => {
   const [tab, setTab] = useState<"all" | "unread">("all");
   const workspaceId = useWorkspaceId();
 
-  const { socket, isConnected, unreadByWorkspace } = useSocketContext();
-
-  useEffect(() => {
-    if (socket && isConnected && workspaceId) {
-      socket.emit("notification:get_unread", { workspaceId });
-    }
-  }, [socket, isConnected, workspaceId]);
+  const { isConnected, unreadByWorkspace } = useSocketContext();
 
   const { data: countData } = useGetUnreadNotificationCountQuery(workspaceId);
   const wsLiveCount =
@@ -106,7 +100,7 @@ export const NotificationBell: React.FC = () => {
       <PopoverContent
         align="end"
         sideOffset={8}
-        className="w-[360px] sm:w-[400px] p-0 shadow-lg border rounded-xl overflow-hidden"
+        className="w-[calc(100vw-2rem)] sm:w-[400px] p-0 shadow-lg border rounded-xl overflow-hidden"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b px-4 py-3 bg-muted/30">
@@ -142,6 +136,7 @@ export const NotificationBell: React.FC = () => {
                 disabled={clearAllMutation.isPending}
                 className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive flex items-center gap-1"
                 title="Clear all notifications"
+                aria-label="Clear all notifications"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </Button>

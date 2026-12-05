@@ -150,9 +150,9 @@ export const verifyUserService = async ({
   }
 
   const isMatch = await user.comparePassword(password);
-  // if (!isMatch) {
-  //   throw new UnauthorizedException("Invalid email or password");
-  // }
+  if (!isMatch) {
+    throw new UnauthorizedException("Invalid email or password");
+  }
 
   return user;
 };

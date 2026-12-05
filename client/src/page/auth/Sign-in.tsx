@@ -110,7 +110,9 @@ const SignIn = () => {
             <CardHeader className="text-center">
               <CardTitle className="text-xl">Welcome back</CardTitle>
               <CardDescription>
-                Login with your Email or Google account
+                {isGoogleOAuthEnabled
+                  ? "Login with your Email or Google account"
+                  : "Login with your Email account"}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -141,6 +143,8 @@ const SignIn = () => {
                               </FormLabel>
                               <FormControl>
                                 <Input
+                                  type="email"
+                                  autoComplete="email"
                                   placeholder="m@example.com"
                                   className="!h-[48px]"
                                   {...field}
@@ -162,16 +166,11 @@ const SignIn = () => {
                                 <FormLabel className="dark:text-[#f1f7feb5] text-sm">
                                   Password
                                 </FormLabel>
-                                <a
-                                  href="#"
-                                  className="ml-auto text-sm underline-offset-4 hover:underline"
-                                >
-                                  Forgot your password?
-                                </a>
                               </div>
                               <FormControl>
                                 <Input
                                   type="password"
+                                  autoComplete="current-password"
                                   className="!h-[48px]"
                                   {...field}
                                 />
@@ -187,7 +186,7 @@ const SignIn = () => {
                         type="submit"
                         className="w-full"
                       >
-                        {isPending && <Loader className="animate-spin" />}
+                        {isPending && <Loader className="animate-spin" aria-hidden="true" />}
                         Login
                       </Button>
                     </div>
@@ -209,9 +208,8 @@ const SignIn = () => {
               </Form>
             </CardContent>
           </Card>
-          <div className="text-balance text-center text-xs text-muted-foreground [&_a]:underline [&_a]:underline-offset-4 [&_a]:hover:text-primary  ">
-            By clicking continue, you agree to our{" "}
-            <a href="#">Terms of Service</a> and <a href="#">Privacy Policy</a>.
+          <div className="text-balance text-center text-xs text-muted-foreground">
+            By clicking continue, you agree to our Terms of Service and Privacy Policy.
           </div>
         </div>
       </div>

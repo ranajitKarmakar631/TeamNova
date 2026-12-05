@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import { asyncHandler } from "../../common/middlewares/asyncHandler.middleware";
 import {
   createTaskSchema,
+  getAllTasksQuerySchema,
   taskIdSchema,
   updateTaskSchema,
 } from "./task.validation";
@@ -77,28 +78,29 @@ export const getAllTasksController = asyncHandler(
     const userId = req.user?._id;
 
     const workspaceId = workspaceIdSchema.parse(req.params.workspaceId);
+    const parsedQuery = getAllTasksQuerySchema.parse(req.query);
 
     const filters = {
-      projectId: req.query.projectId as string | undefined,
-      teamId: req.query.teamId
-        ? (req.query.teamId as string)?.split(",")
+      projectId: parsedQuery.projectId || undefined,
+      teamId: parsedQuery.teamId
+        ? parsedQuery.teamId.split(",").filter(Boolean)
         : undefined,
-      status: req.query.status
-        ? (req.query.status as string)?.split(",")
+      status: parsedQuery.status
+        ? parsedQuery.status.split(",").filter(Boolean)
         : undefined,
-      priority: req.query.priority
-        ? (req.query.priority as string)?.split(",")
+      priority: parsedQuery.priority
+        ? parsedQuery.priority.split(",").filter(Boolean)
         : undefined,
-      assignedTo: req.query.assignedTo
-        ? (req.query.assignedTo as string)?.split(",")
+      assignedTo: parsedQuery.assignedTo
+        ? parsedQuery.assignedTo.split(",").filter(Boolean)
         : undefined,
-      keyword: req.query.keyword as string | undefined,
-      dueDate: req.query.dueDate as string | undefined,
+      keyword: parsedQuery.keyword || undefined,
+      dueDate: parsedQuery.dueDate || undefined,
     };
 
     const pagination = {
-      pageSize: Math.min(Math.max(parseInt(req.query.pageSize as string) || 10, 1), 100),
-      pageNumber: Math.max(parseInt(req.query.pageNumber as string) || 1, 1),
+      pageSize: parsedQuery.pageSize ?? 10,
+      pageNumber: parsedQuery.pageNumber ?? 1,
     };
 
     const { role } = await getMemberRoleInWorkspace(userId, workspaceId);

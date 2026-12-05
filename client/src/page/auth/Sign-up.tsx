@@ -98,7 +98,9 @@ const SignUp = () => {
             <CardHeader className="text-center">
               <CardTitle className="text-xl">Create an account</CardTitle>
               <CardDescription>
-                Signup with your Email or Google account
+                {isGoogleOAuthEnabled
+                  ? "Signup with your Email or Google account"
+                  : "Signup with your Email account"}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -129,6 +131,7 @@ const SignUp = () => {
                               </FormLabel>
                               <FormControl>
                                 <Input
+                                  autoComplete="name"
                                   placeholder="John Doe"
                                   className="!h-[48px]"
                                   {...field}
@@ -151,6 +154,8 @@ const SignUp = () => {
                               </FormLabel>
                               <FormControl>
                                 <Input
+                                  type="email"
+                                  autoComplete="email"
                                   placeholder="m@example.com"
                                   className="!h-[48px]"
                                   {...field}
@@ -174,6 +179,7 @@ const SignUp = () => {
                               <FormControl>
                                 <Input
                                   type="password"
+                                  autoComplete="new-password"
                                   className="!h-[48px]"
                                   {...field}
                                 />
@@ -189,7 +195,7 @@ const SignUp = () => {
                         disabled={isPending}
                         className="w-full"
                       >
-                        {isPending && <Loader className="animate-spin" />}
+                        {isPending && <Loader className="animate-spin" aria-hidden="true" />}
                         Sign up
                       </Button>
                     </div>
@@ -211,9 +217,8 @@ const SignUp = () => {
               </Form>
             </CardContent>
           </Card>
-          <div className="text-balance text-center text-xs text-muted-foreground [&_a]:underline [&_a]:underline-offset-4 [&_a]:hover:text-primary  ">
-            By clicking continue, you agree to our{" "}
-            <a href="#">Terms of Service</a> and <a href="#">Privacy Policy</a>.
+          <div className="text-balance text-center text-xs text-muted-foreground">
+            By clicking continue, you agree to our Terms of Service and Privacy Policy.
           </div>
         </div>
       </div>

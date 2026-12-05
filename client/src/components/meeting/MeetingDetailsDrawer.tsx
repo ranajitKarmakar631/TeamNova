@@ -314,6 +314,9 @@ export const MeetingDetailsDrawer: React.FC<MeetingDetailsDrawerProps> = ({
           side="right"
           className="w-full sm:max-w-3xl md:max-w-4xl overflow-y-auto scrollbar-custom-track p-6 flex flex-col gap-6"
         >
+          <SheetTitle className="sr-only">
+            {meeting?.title || "Meeting Details"}
+          </SheetTitle>
           {isLoading || !meeting ? (
             <div className="flex-1 flex items-center justify-center py-20">
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />

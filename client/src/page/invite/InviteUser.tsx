@@ -93,11 +93,9 @@ const InviteUser = () => {
                     {(inviteError as { message?: string })?.message ||
                       "This invitation link is invalid, expired, or has been revoked."}
                   </p>
-                  <Link to="/sign-in" className="inline-block w-full">
-                    <Button variant="outline" className="w-full">
-                      Return to Sign In
-                    </Button>
-                  </Link>
+                  <Button asChild variant="outline" className="w-full">
+                    <Link to="/sign-in">Return to Sign In</Link>
+                  </Button>
                 </div>
               ) : (
                 <div>
@@ -107,10 +105,10 @@ const InviteUser = () => {
                         <Button
                           type="submit"
                           disabled={isLoading}
-                          className="!bg-green-500 !text-white text-[23px] !h-auto"
+                          className="!bg-emerald-700 hover:!bg-emerald-800 !text-white text-[23px] !h-auto"
                         >
                           {isLoading && (
-                            <Loader className="!w-6 !h-6 animate-spin" />
+                            <Loader className="!w-6 !h-6 animate-spin" aria-hidden="true" />
                           )}
                           Join the Workspace
                         </Button>
@@ -118,20 +116,12 @@ const InviteUser = () => {
                     </div>
                   ) : (
                     <div className="flex flex-col md:flex-row items-center gap-2">
-                      <Link
-                        className="flex-1 w-full text-base"
-                        to={`/sign-up?returnUrl=${returnUrl}`}
-                      >
-                        <Button className="w-full">Signup</Button>
-                      </Link>
-                      <Link
-                        className="flex-1 w-full text-base"
-                        to={`/sign-in?returnUrl=${returnUrl}`}
-                      >
-                        <Button variant="secondary" className="w-full border">
-                          Login
-                        </Button>
-                      </Link>
+                      <Button asChild className="flex-1 w-full text-base">
+                        <Link to={`/sign-up?returnUrl=${returnUrl}`}>Signup</Link>
+                      </Button>
+                      <Button asChild variant="secondary" className="flex-1 w-full text-base border">
+                        <Link to={`/sign-in?returnUrl=${returnUrl}`}>Login</Link>
+                      </Button>
                     </div>
                   )}
                 </div>

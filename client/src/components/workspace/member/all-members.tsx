@@ -33,7 +33,6 @@ import {
 import { getAvatarColor, getAvatarFallbackText } from "@/lib/helper";
 import { useAuthContext } from "@/context/auth-provider";
 import useWorkspaceId from "@/hooks/use-workspace-id";
-import { useQueryClient } from "@tanstack/react-query";
 import {
   useChangeMemberRoleMutation,
   useDeleteWorkspaceMemberMutation,
@@ -64,7 +63,6 @@ const AllMembers = () => {
   const canRemoveMember = hasPermission(Permissions.REMOVE_MEMBER);
   const canInviteMember = hasPermission(Permissions.INVITE_MEMBER);
 
-  const queryClient = useQueryClient();
   const workspaceId = useWorkspaceId();
 
   const [openPopoverId, setOpenPopoverId] = useState<string | null>(null);
@@ -144,9 +142,6 @@ const AllMembers = () => {
     mutate(payload, {
       onSuccess: () => {
         setUpdatingMemberId(null);
-        queryClient.invalidateQueries({
-          queryKey: ["members", workspaceId],
-        });
         toast({
           title: "Success",
           description: "Member's role changed successfully",

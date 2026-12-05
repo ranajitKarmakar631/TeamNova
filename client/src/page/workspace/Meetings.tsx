@@ -70,10 +70,20 @@ export const MeetingsPage = () => {
     setSelectedMeetingId(id);
   };
 
-  const handleCopyLink = (m: IMeeting) => {
-    if (m.meetingLink) {
-      navigator.clipboard.writeText(m.meetingLink);
+  const handleCopyLink = async (m: IMeeting) => {
+    if (!m.meetingLink) return;
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("Clipboard API unavailable");
+      }
+      await navigator.clipboard.writeText(m.meetingLink);
       toast({ title: "Link Copied", description: "Meeting URL copied to clipboard." });
+    } catch {
+      toast({
+        title: "Copy Failed",
+        description: "Unable to copy link. Please copy it manually.",
+        variant: "destructive",
+      });
     }
   };
 
@@ -126,8 +136,15 @@ export const MeetingsPage = () => {
 
         <div className="flex items-center gap-2">
           {/* View Tab Switcher */}
-          <div className="flex items-center border rounded-lg p-0.5 bg-muted/30 text-xs">
+          <div
+            role="tablist"
+            aria-label="Meeting views"
+            className="flex items-center border rounded-lg p-0.5 bg-muted/30 text-xs"
+          >
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "dashboard"}
               onClick={() => setActiveTab("dashboard")}
               className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
                 activeTab === "dashboard"
@@ -138,6 +155,9 @@ export const MeetingsPage = () => {
               Dashboard
             </button>
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "calendar"}
               onClick={() => setActiveTab("calendar")}
               className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
                 activeTab === "calendar"
@@ -148,6 +168,9 @@ export const MeetingsPage = () => {
               Calendar
             </button>
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "my-meetings"}
               onClick={() => setActiveTab("my-meetings")}
               className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
                 activeTab === "my-meetings"
@@ -216,6 +239,11 @@ export const MeetingsPage = () => {
                   <div className="py-12 flex justify-center">
                     <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
                   </div>
+                ) : isMeetingsError ? (
+                  <div className="p-8 text-center border border-destructive/30 rounded-xl bg-destructive/5 space-y-2">
+                    <p className="text-sm font-medium text-destructive">Failed to load meetings</p>
+                    <p className="text-xs text-muted-foreground">Please refresh the page or try again.</p>
+                  </div>
                 ) : meetings.length === 0 ? (
                   <div className="py-12 text-center space-y-2 border border-dashed rounded-lg">
                     <Calendar className="w-8 h-8 text-muted-foreground mx-auto opacity-50" />
@@ -236,11 +264,6 @@ export const MeetingsPage = () => {
                         Schedule Meeting
                       </Button>
                     )}
-                  </div>
-                ) : isMeetingsError ? (
-                  <div className="p-8 text-center border border-destructive/30 rounded-xl bg-destructive/5 space-y-2">
-                    <p className="text-sm font-medium text-destructive">Failed to load meetings</p>
-                    <p className="text-xs text-muted-foreground">Please refresh the page or try again.</p>
                   </div>
                 ) : (
                   meetings.map((m) => {

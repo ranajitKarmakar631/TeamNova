@@ -168,15 +168,17 @@ export default class SocketService {
     socketId: string,
     workspaceIds: string[]
   ): Promise<void> {
+    const pipeline = this.redis.pipeline();
     const userSocketsKey = `user:${userId}:sockets`;
-    await this.redis.sadd(userSocketsKey, socketId);
-    await this.redis.expire(userSocketsKey, PRESENCE_TTL_SECONDS);
+    pipeline.sadd(userSocketsKey, socketId);
+    pipeline.expire(userSocketsKey, PRESENCE_TTL_SECONDS);
 
     for (const wsId of workspaceIds) {
       const wsPresenceKey = REDIS_KEYS.WORKSPACE_ONLINE_USERS(wsId);
-      await this.redis.sadd(wsPresenceKey, userId);
-      await this.redis.expire(wsPresenceKey, PRESENCE_TTL_SECONDS);
+      pipeline.sadd(wsPresenceKey, userId);
+      pipeline.expire(wsPresenceKey, PRESENCE_TTL_SECONDS);
     }
+    await pipeline.exec();
   }
 
   private async isConversationParticipant(
@@ -314,14 +316,18 @@ export default class SocketService {
 
       if (activeConnections === 0) {
         const workspaceIds = socket.data.workspaceIds || [];
-        for (const wsId of workspaceIds) {
-          await this.redis.srem(
-            REDIS_KEYS.WORKSPACE_ONLINE_USERS(wsId),
-            userId
-          );
-          this.io
-            .to(`workspace:${wsId}`)
-            .emit("user:offline", { userId, workspaceId: wsId });
+        if (workspaceIds.length > 0) {
+          const pipeline = this.redis.pipeline();
+          for (const wsId of workspaceIds) {
+            pipeline.srem(REDIS_KEYS.WORKSPACE_ONLINE_USERS(wsId), userId);
+          }
+          await pipeline.exec();
+
+          for (const wsId of workspaceIds) {
+            this.io
+              .to(`workspace:${wsId}`)
+              .emit("user:offline", { userId, workspaceId: wsId });
+          }
         }
       }
     } catch (error) {

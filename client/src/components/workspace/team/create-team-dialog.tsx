@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
-import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import CreateTeamForm from "./create-team-form";
 
@@ -28,6 +28,7 @@ const CreateTeamDialog = ({ projectId, triggerButton }: CreateTeamDialogProps = 
           )}
         </DialogTrigger>
         <DialogContent className="sm:max-w-lg max-h-auto my-5 border">
+          <DialogTitle className="sr-only">Create Team</DialogTitle>
           <CreateTeamForm projectId={projectId} onClose={onClose} />
         </DialogContent>
       </Dialog>

@@ -106,7 +106,7 @@ app.get(
   })
 );
 
-app.get("/health/live", (_req: Request, res: Response) => {
+app.get(["/health/live", "/api/health/live"], (_req: Request, res: Response) => {
   res.status(HTTPSTATUS.OK).json({
     status: "ok",
     uptime: Math.floor(process.uptime()),
@@ -114,7 +114,7 @@ app.get("/health/live", (_req: Request, res: Response) => {
 });
 
 app.get(
-  "/health/ready",
+  ["/health/ready", "/api/health/ready"],
   asyncHandler(async (_req: Request, res: Response) => {
     const mongoReady = mongoose.connection.readyState === 1;
     let redisReady = false;

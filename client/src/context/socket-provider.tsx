@@ -103,9 +103,14 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({
       workspaceId?: string | null;
     }) => {
       applyUnreadUpdate(data.unreadCount, data.workspaceId);
-      queryClient.invalidateQueries({
-        queryKey: NOTIFICATION_QUERY_KEYS.all,
-      });
+      const wsKey = data.workspaceId || getWorkspaceIdFromPath() || undefined;
+      queryClient.setQueryData(
+        NOTIFICATION_QUERY_KEYS.unreadCount(wsKey),
+        (prev: any) => ({
+          ...(prev || {}),
+          unreadCount: data.unreadCount,
+        })
+      );
     };
 
     const onNotificationRead = (data: {

@@ -3,6 +3,10 @@ import connectDatabase, { disconnectDatabase } from "./config/database.config";
 import { logger } from "./common/utils/logger";
 import { redis } from "./redis/redis.service";
 import {
+  closeSocketEmitter,
+  getSocketEmitter,
+} from "./modules/chats/socket/socket.instance";
+import {
   closeNotificationQueue,
   closeNotificationWorker,
   initNotificationWorker,
@@ -28,6 +32,7 @@ async function startWorkers(): Promise<void> {
     throw new Error("Redis health check failed in worker process");
   }
 
+  getSocketEmitter();
   initNotificationWorker();
   initMeetingWorker();
   startOutboxDispatcher();
@@ -37,6 +42,7 @@ async function startWorkers(): Promise<void> {
 async function shutdownWorkers(signal: string): Promise<void> {
   logger.info("workers_shutting_down", { signal });
   stopOutboxDispatcher();
+  closeSocketEmitter();
   try {
     await Promise.allSettled([closeMeetingWorker(), closeNotificationWorker()]);
     await Promise.allSettled([

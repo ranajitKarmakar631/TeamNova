@@ -1,5 +1,6 @@
 import { Socket } from "socket.io";
-import { getIO } from "../chats/socket/socket.instance";
+import { getSocketEmitter } from "../chats/socket/socket.instance";
+import { logger } from "../../common/utils/logger";
 
 export interface AuthenticatedNotificationSocket extends Socket {
   data: {
@@ -13,14 +14,15 @@ export const sendNotificationViaSocket = (
   notification: any
 ): boolean => {
   try {
-    const io = getIO();
-    io.to(`user:${userId}`).emit("notification:new", notification);
+    const emitter = getSocketEmitter();
+    emitter.to(`user:${userId}`).emit("notification:new", notification);
     return true;
   } catch (error) {
-    console.warn(
-      `[Socket] Could not emit notification to user ${userId}:`,
-      (error as Error).message
-    );
+    logger.warn("socket_notification_emit_failed", {
+      userId,
+      event: "notification:new",
+      error: (error as Error).message,
+    });
     return false;
   }
 };
@@ -31,17 +33,18 @@ export const sendUnreadCountViaSocket = (
   workspaceId?: string | null
 ): boolean => {
   try {
-    const io = getIO();
-    io.to(`user:${userId}`).emit("notification:unread_count", {
+    const emitter = getSocketEmitter();
+    emitter.to(`user:${userId}`).emit("notification:unread_count", {
       unreadCount,
       ...(workspaceId ? { workspaceId } : {}),
     });
     return true;
   } catch (error) {
-    console.warn(
-      `[Socket] Could not emit unread count to user ${userId}:`,
-      (error as Error).message
-    );
+    logger.warn("socket_notification_emit_failed", {
+      userId,
+      event: "notification:unread_count",
+      error: (error as Error).message,
+    });
     return false;
   }
 };
@@ -53,18 +56,19 @@ export const sendNotificationReadViaSocket = (
   workspaceId?: string | null
 ): boolean => {
   try {
-    const io = getIO();
-    io.to(`user:${userId}`).emit("notification:read", {
+    const emitter = getSocketEmitter();
+    emitter.to(`user:${userId}`).emit("notification:read", {
       notificationId,
       unreadCount,
       ...(workspaceId ? { workspaceId } : {}),
     });
     return true;
   } catch (error) {
-    console.warn(
-      `[Socket] Could not emit read status to user ${userId}:`,
-      (error as Error).message
-    );
+    logger.warn("socket_notification_emit_failed", {
+      userId,
+      event: "notification:read",
+      error: (error as Error).message,
+    });
     return false;
   }
 };
@@ -74,17 +78,18 @@ export const sendAllNotificationsReadViaSocket = (
   workspaceId?: string | null
 ): boolean => {
   try {
-    const io = getIO();
-    io.to(`user:${userId}`).emit("notification:all_read", {
+    const emitter = getSocketEmitter();
+    emitter.to(`user:${userId}`).emit("notification:all_read", {
       unreadCount: 0,
       ...(workspaceId ? { workspaceId } : {}),
     });
     return true;
   } catch (error) {
-    console.warn(
-      `[Socket] Could not emit all read status to user ${userId}:`,
-      (error as Error).message
-    );
+    logger.warn("socket_notification_emit_failed", {
+      userId,
+      event: "notification:all_read",
+      error: (error as Error).message,
+    });
     return false;
   }
 };
@@ -96,18 +101,19 @@ export const sendNotificationDeletedViaSocket = (
   workspaceId?: string | null
 ): boolean => {
   try {
-    const io = getIO();
-    io.to(`user:${userId}`).emit("notification:deleted", {
+    const emitter = getSocketEmitter();
+    emitter.to(`user:${userId}`).emit("notification:deleted", {
       notificationId,
       unreadCount,
       ...(workspaceId ? { workspaceId } : {}),
     });
     return true;
   } catch (error) {
-    console.warn(
-      `[Socket] Could not emit delete status to user ${userId}:`,
-      (error as Error).message
-    );
+    logger.warn("socket_notification_emit_failed", {
+      userId,
+      event: "notification:deleted",
+      error: (error as Error).message,
+    });
     return false;
   }
 };

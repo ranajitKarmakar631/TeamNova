@@ -5,6 +5,7 @@ import TaskModel from "../task/task.model";
 import UserModel from "../user/user.model";
 import MemberModel from "../member/member.model";
 import { getMemberRoleInWorkspace } from "../member/member.service";
+import { assertProjectReadAccess } from "../project/project.service";
 import {
   BadRequestException,
   NotFoundException,
@@ -114,6 +115,27 @@ export const decodeCursor = (
   }
 };
 
+const assertTaskProjectAccess = async (
+  workspaceId: string,
+  taskId: mongoose.Types.ObjectId | string,
+  userId: string,
+  role: string
+) => {
+  const task = await TaskModel.findOne({
+    _id: taskId,
+    workspace: workspaceId,
+  })
+    .select("project")
+    .lean();
+
+  if (!task) {
+    throw new NotFoundException("Task not found or does not belong to this workspace");
+  }
+
+  await assertProjectReadAccess(workspaceId, task.project.toString(), userId, role);
+  return task;
+};
+
 /**
  * 1. Create a comment or reply with full ACID transaction and Transactional Outbox
  */
@@ -136,6 +158,9 @@ export const createCommentService = async (
   if (!task) {
     throw new NotFoundException("Task not found or does not belong to this workspace");
   }
+
+  // Enforce project-level visibility for EMPLOYEE roles
+  await assertProjectReadAccess(workspaceId, task.project.toString(), userId, role);
 
   // 3. Mention extraction and active member validation
   const allMentionIdStrings = new Set<string>([
@@ -403,11 +428,8 @@ export const getTaskCommentsService = async (
   const { role } = await getMemberRoleInWorkspace(userId, workspaceId);
   roleGuard(role, [Permissions.TASK_READ]);
 
-  // Verify task belongs to this workspace
-  const taskExists = await TaskModel.exists({ _id: taskId, workspace: workspaceId });
-  if (!taskExists) {
-    throw new NotFoundException("Task not found or does not belong to this workspace");
-  }
+  // Verify task belongs to this workspace and user has project access
+  await assertTaskProjectAccess(workspaceId, taskId, userId, role);
 
   const pageSize = Math.min(query.pageSize || 20, 50);
   const pageNumber = query.pageNumber || 1;
@@ -508,6 +530,8 @@ export const getCommentRepliesService = async (
     throw new NotFoundException("Parent comment not found in this workspace");
   }
 
+  await assertTaskProjectAccess(workspaceId, parentComment.task, userId, role);
+
   const pageSize = Math.min(query.pageSize || 20, 50);
   const pageNumber = query.pageNumber || 1;
 
@@ -601,6 +625,8 @@ export const updateCommentService = async (
     throw new NotFoundException("Comment not found in this workspace");
   }
 
+  await assertTaskProjectAccess(workspaceId, comment.task, userId, role);
+
   if (comment.isDeleted) {
     throw new BadRequestException("Cannot edit a deleted comment");
   }
@@ -665,6 +691,8 @@ export const deleteCommentService = async (
   if (!comment) {
     throw new NotFoundException("Comment not found in this workspace");
   }
+
+  await assertTaskProjectAccess(workspaceId, comment.task, userId, role);
 
   if (comment.isDeleted) {
     return { message: "Comment is already deleted" };
@@ -758,6 +786,8 @@ export const addCommentReactionService = async (
   if (!comment) {
     throw new NotFoundException("Comment not found in this workspace");
   }
+
+  await assertTaskProjectAccess(workspaceId, comment.task, userId, role);
   if (comment.isDeleted) {
     throw new BadRequestException("Cannot react to a deleted comment");
   }
@@ -849,6 +879,8 @@ export const removeCommentReactionService = async (
   if (!comment) {
     throw new NotFoundException("Comment not found in this workspace");
   }
+
+  await assertTaskProjectAccess(workspaceId, comment.task, userId, role);
 
   const userObjId = new mongoose.Types.ObjectId(userId);
 

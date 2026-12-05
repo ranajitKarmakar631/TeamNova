@@ -1,7 +1,7 @@
 import { Suspense, lazy } from "react";
 import { Loader } from "lucide-react";
 import useCreateWorkspaceDialog from "@/hooks/use-create-workspace-dialog";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
 const AddWorkspace = lazy(() => import("@/components/add-workspace"));
 
@@ -10,6 +10,7 @@ const CreateWorkspaceDialog = () => {
   return (
     <Dialog modal={true} open={open} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto scrollbar-no-track !p-0 border-0 rounded-2xl">
+        <DialogTitle className="sr-only">Create Workspace</DialogTitle>
         {open && (
           <Suspense
             fallback={

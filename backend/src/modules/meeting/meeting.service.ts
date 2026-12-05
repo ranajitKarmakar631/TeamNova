@@ -618,29 +618,50 @@ export const getAllMeetingsService = async (
     MeetingModel.countDocuments(filter),
   ]);
 
-  // Attach participant summary (avatars and count) to each meeting
+  // Attach participant summary (up to 5 avatars + total count) via aggregation
   const meetingIds = meetings.map((m) => m._id);
-  const participants = await MeetingParticipantModel.find({
-    meetingId: { $in: meetingIds },
-  })
-    .populate("userId", "name email profilePicture")
-    .lean();
+  const participantMap = new Map<string, { count: number; participants: any[] }>();
 
-  const participantMap = new Map<string, any[]>();
-  participants.forEach((p) => {
-    const mId = p.meetingId.toString();
-    if (!participantMap.has(mId)) {
-      participantMap.set(mId, []);
+  if (meetingIds.length > 0) {
+    const groupedParticipants = await MeetingParticipantModel.aggregate([
+      { $match: { meetingId: { $in: meetingIds } } },
+      {
+        $group: {
+          _id: "$meetingId",
+          count: { $sum: 1 },
+          participants: { $push: "$$ROOT" },
+        },
+      },
+      {
+        $project: {
+          count: 1,
+          participants: { $slice: ["$participants", 5] },
+        },
+      },
+    ]);
+
+    const slicedParticipants = groupedParticipants.flatMap((g) => g.participants);
+    if (slicedParticipants.length > 0) {
+      await MeetingParticipantModel.populate(slicedParticipants, {
+        path: "userId",
+        select: "name email profilePicture",
+      });
     }
-    participantMap.get(mId)!.push(p);
-  });
+
+    for (const g of groupedParticipants) {
+      participantMap.set(g._id.toString(), {
+        count: g.count,
+        participants: g.participants,
+      });
+    }
+  }
 
   const enrichedMeetings = meetings.map((m) => {
-    const parts = participantMap.get(m._id.toString()) || [];
+    const entry = participantMap.get(m._id.toString());
     return {
       ...m,
-      participantCount: parts.length,
-      participants: parts.slice(0, 5),
+      participantCount: entry?.count ?? 0,
+      participants: entry?.participants ?? [],
     };
   });
 
@@ -692,51 +713,68 @@ export const getMeetingStatsService = async (
         ],
       };
 
-  const [upcoming, thisWeek, myMeetings, past] = await Promise.all([
-    // Upcoming: startAt >= now, not cancelled
-    MeetingModel.countDocuments({
-      workspaceId: wsObjectId,
-      startAt: { $gte: now },
-      status: { $in: [MeetingStatus.SCHEDULED, MeetingStatus.IN_PROGRESS] },
-      ...visibilityClause,
-    }),
-    // This week: startAt between startOfWeek and endOfWeek
-    MeetingModel.countDocuments({
-      workspaceId: wsObjectId,
-      startAt: { $gte: startOfWeek, $lt: endOfWeek },
-      status: { $ne: MeetingStatus.CANCELLED },
-      ...visibilityClause,
-    }),
-    // My meetings: user is organizer or participant
-    MeetingModel.countDocuments({
-      workspaceId: wsObjectId,
-      $or: [
-        { organizerId: userObjectId },
-        { coOrganizerIds: userObjectId },
-        { _id: { $in: userMeetingIds } },
-      ],
-      status: { $ne: MeetingStatus.CANCELLED },
-    }),
-    // Past: endAt < now or status COMPLETED
-    MeetingModel.countDocuments({
-      workspaceId: wsObjectId,
-      $and: [
-        ...(isAdminOrOwner ? [] : [visibilityClause]),
-        {
-          $or: [
-            { endAt: { $lt: now } },
-            { status: MeetingStatus.COMPLETED },
-          ],
-        },
-      ],
-    }),
+  const [statsFacet] = await MeetingModel.aggregate([
+    { $match: { workspaceId: wsObjectId } },
+    {
+      $facet: {
+        upcoming: [
+          {
+            $match: {
+              startAt: { $gte: now },
+              status: { $in: [MeetingStatus.SCHEDULED, MeetingStatus.IN_PROGRESS] },
+              ...visibilityClause,
+            },
+          },
+          { $count: "count" },
+        ],
+        thisWeek: [
+          {
+            $match: {
+              startAt: { $gte: startOfWeek, $lt: endOfWeek },
+              status: { $ne: MeetingStatus.CANCELLED },
+              ...visibilityClause,
+            },
+          },
+          { $count: "count" },
+        ],
+        myMeetings: [
+          {
+            $match: {
+              $or: [
+                { organizerId: userObjectId },
+                { coOrganizerIds: userObjectId },
+                { _id: { $in: userMeetingIds } },
+              ],
+              status: { $ne: MeetingStatus.CANCELLED },
+            },
+          },
+          { $count: "count" },
+        ],
+        past: [
+          {
+            $match: {
+              $and: [
+                ...(isAdminOrOwner ? [] : [visibilityClause]),
+                {
+                  $or: [
+                    { endAt: { $lt: now } },
+                    { status: MeetingStatus.COMPLETED },
+                  ],
+                },
+              ],
+            },
+          },
+          { $count: "count" },
+        ],
+      },
+    },
   ]);
 
   return {
-    upcoming,
-    thisWeek,
-    myMeetings,
-    past,
+    upcoming: statsFacet?.upcoming?.[0]?.count ?? 0,
+    thisWeek: statsFacet?.thisWeek?.[0]?.count ?? 0,
+    myMeetings: statsFacet?.myMeetings?.[0]?.count ?? 0,
+    past: statsFacet?.past?.[0]?.count ?? 0,
   };
 };
 

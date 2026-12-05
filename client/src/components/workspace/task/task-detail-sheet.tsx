@@ -5,6 +5,7 @@ import {
   SheetContent,
   SheetOverlay,
   SheetPortal,
+  SheetTitle,
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -232,8 +233,16 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
   }, [projectMembersData?.members]);
 
   // Creator details
+  const creatorId =
+    typeof task.createdBy === "object"
+      ? (task.createdBy as any)?._id
+      : task.createdBy;
+  const creatorFromMembers = creatorId
+    ? availableMembers.find((m) => String(m._id) === String(creatorId))?.name
+    : undefined;
   const creatorName =
     (typeof task.createdBy === "object" && (task.createdBy as any)?.name) ||
+    creatorFromMembers ||
     task.reportedTo?.name ||
     "Creator";
 
@@ -416,6 +425,9 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
               : "w-full sm:max-w-xl md:max-w-2xl lg:max-w-[700px]"
           }`}
         >
+          <SheetTitle className="sr-only">
+            {task.taskCode ? `${task.taskCode}: ${task.title}` : task.title || "Task Details"}
+          </SheetTitle>
           {/* 1. TOP HEADER BAR */}
           <div className="flex items-center justify-between px-6 py-3.5 border-b border-border/60 shrink-0 bg-card/40">
             {/* Breadcrumb info */}

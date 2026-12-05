@@ -312,7 +312,7 @@ export const getProjectMemberTasksController = asyncHandler(
       req.params.projectId || req.params.id
     );
     const workspaceId = workspaceIdSchema.parse(req.params.workspaceId);
-    const targetUserId = req.params.userId;
+    const targetUserId = projectIdSchema.parse(req.params.userId);
     const currentUserId = req.user?._id;
 
     const { role } = await getMemberRoleInWorkspace(currentUserId, workspaceId);

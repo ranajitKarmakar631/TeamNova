@@ -23,8 +23,8 @@ import {
   sendNotificationDeletedViaSocket,
 } from "./notification.socket";
 import { sendEmail, escapeHtml } from "../../config/sendMail";
+import { deleteCachePattern, redis } from "../../redis/redis.service";
 import { GetNotificationsQuery } from "./notification.validation";
-import { redis } from "../../redis/redis.service";
 import { REDIS_KEYS } from "../../redis/redis.keys";
 
 export class NotificationService {
@@ -128,11 +128,7 @@ export class NotificationService {
         });
         await redis.set(REDIS_KEYS.NOTIFICATION_UNREAD_COUNT(userId), total);
       } else {
-        const pattern = `user:${userId}:notifications:unread:*`;
-        const keys = await redis.keys(pattern);
-        if (keys.length > 0) {
-          await redis.del(...keys);
-        }
+        await deleteCachePattern(`user:${userId}:notifications:unread:*`);
         await redis.set(REDIS_KEYS.NOTIFICATION_UNREAD_COUNT(userId), 0);
       }
     } catch (err) {

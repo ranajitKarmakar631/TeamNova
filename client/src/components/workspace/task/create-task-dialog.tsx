@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Plus } from "lucide-react";
-import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import CreateTaskForm from "./create-task-form";
 import { TaskStatusEnumType } from "@/constant";
@@ -45,6 +45,7 @@ const CreateTaskDialog = (props: CreateTaskDialogProps) => {
           </DialogTrigger>
         ) : null}
         <DialogContent className="sm:max-w-lg max-h-auto my-5 border-0">
+          <DialogTitle className="sr-only">Create Task</DialogTitle>
           <CreateTaskForm
             projectId={props.projectId}
             defaultStatus={props.defaultStatus}

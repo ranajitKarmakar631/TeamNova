@@ -82,6 +82,96 @@ export const    resolveMember = async (
   throw new BadRequestException("Either memberId or userId must be provided");
 };
 
+export const resolveMembersBatch = async (
+  workspaceId: string,
+  items: Array<{ memberId?: string; userId?: string; role?: AssociationRoleType }>
+) => {
+  const candidateIds = new Set<string>();
+  for (const item of items) {
+    if (item.memberId && mongoose.isValidObjectId(item.memberId)) {
+      candidateIds.add(item.memberId);
+    }
+    if (item.userId && mongoose.isValidObjectId(item.userId)) {
+      candidateIds.add(item.userId);
+    }
+  }
+
+  if (candidateIds.size === 0) return [];
+
+  const objIds = Array.from(candidateIds).map((id) => new mongoose.Types.ObjectId(id));
+  const members = await MemberModel.find({
+    workspaceId,
+    $or: [{ _id: { $in: objIds } }, { userId: { $in: objIds } }],
+  })
+    .select("_id userId")
+    .lean();
+
+  const byMemberId = new Map(members.map((m) => [m._id.toString(), m]));
+  const byUserId = new Map(members.map((m) => [m.userId.toString(), m]));
+
+  const resolved: Array<{
+    member: { _id: mongoose.Types.ObjectId; userId: mongoose.Types.ObjectId };
+    role: AssociationRoleType;
+  }> = [];
+  const seen = new Set<string>();
+
+  for (const item of items) {
+    const m =
+      (item.memberId && (byMemberId.get(item.memberId) || byUserId.get(item.memberId))) ||
+      (item.userId && (byUserId.get(item.userId) || byMemberId.get(item.userId)));
+    if (m && !seen.has(m._id.toString())) {
+      seen.add(m._id.toString());
+      resolved.push({
+        member: m as unknown as { _id: mongoose.Types.ObjectId; userId: mongoose.Types.ObjectId },
+        role: item.role || AssociationRoles.MEMBER,
+      });
+    }
+  }
+
+  return resolved;
+};
+
+export const bulkUpsertScopeAssociations = async (
+  workspaceId: string,
+  scopeType: AssociationScopeType,
+  scopeId: mongoose.Types.ObjectId | string,
+  resolvedItems: Array<{
+    member: { _id: mongoose.Types.ObjectId };
+    role?: AssociationRoleType;
+  }>
+) => {
+  if (resolvedItems.length === 0) return;
+
+  const now = new Date();
+  await AssociationModel.bulkWrite(
+    resolvedItems.map((item) => ({
+      updateOne: {
+        filter: {
+          memberId: item.member._id,
+          workspaceId,
+          scopeType,
+          scopeId,
+        },
+        update: {
+          $setOnInsert: {
+            memberId: item.member._id,
+            workspaceId,
+            scopeType,
+            scopeId,
+            joinedAt: now,
+          },
+          $set: {
+            status: AssociationStatus.ACTIVE,
+            role: item.role || AssociationRoles.MEMBER,
+          },
+        },
+        upsert: true,
+      },
+    })),
+    { ordered: false }
+  );
+};
+
 //********************************
 // PERMISSION VERIFICATION HELPER
 //********************************
@@ -90,7 +180,8 @@ export const verifyScopePermission = async (
   workspaceId: string,
   scopeType: AssociationScopeType,
   scopeId: string,
-  action: "READ" | "MANAGE"
+  action: "READ" | "MANAGE",
+  prefetchedScopeDoc?: any
 ) => {
   const { role } = await getMemberRoleInWorkspace(currentUserId, workspaceId);
 
@@ -109,15 +200,22 @@ export const verifyScopePermission = async (
     return { workspaceRole: role };
   }
 
+  let cachedProject: any =
+    scopeType === AssociationScope.PROJECT ? prefetchedScopeDoc ?? null : null;
+
   // Check if current user is the creator of the Project or Team
   if (scopeType === AssociationScope.PROJECT) {
-    const project = await ProjectModel.findOne({ _id: scopeId, workspace: workspaceId });
-    if (project && project.createdBy.toString() === currentUserId.toString()) {
+    if (!cachedProject) {
+      cachedProject = await ProjectModel.findOne({ _id: scopeId, workspace: workspaceId }).lean();
+    }
+    if (cachedProject && cachedProject.createdBy?.toString() === currentUserId.toString()) {
       return { workspaceRole: role, associationRole: AssociationRoles.HEAD };
     }
   } else if (scopeType === AssociationScope.TEAM) {
-    const team = await TeamModel.findOne({ _id: scopeId, workspaceId });
-    if (team && team.createdBy.toString() === currentUserId.toString()) {
+    const team =
+      prefetchedScopeDoc ??
+      (await TeamModel.findOne({ _id: scopeId, workspaceId }).lean());
+    if (team && team.createdBy?.toString() === currentUserId.toString()) {
       return { workspaceRole: role, associationRole: AssociationRoles.HEAD };
     }
   }
@@ -126,7 +224,7 @@ export const verifyScopePermission = async (
   const currentMember = await MemberModel.findOne({
     userId: currentUserId,
     workspaceId,
-  });
+  }).lean();
 
   if (currentMember) {
     const userAssociation = await AssociationModel.findOne({
@@ -135,7 +233,7 @@ export const verifyScopePermission = async (
       scopeType,
       scopeId,
       status: AssociationStatus.ACTIVE,
-    });
+    }).lean();
 
     if (
       userAssociation &&
@@ -147,16 +245,13 @@ export const verifyScopePermission = async (
 
     // If scope is PROJECT, also check if user is HEAD or LEAD of any owning/assigned Team
     if (scopeType === AssociationScope.PROJECT) {
-      const project = await ProjectModel.findOne({
-        _id: scopeId,
-        workspace: workspaceId,
-      });
+      const project = cachedProject;
 
       if (project) {
         const teamIdsToCheck: any[] = [];
         if (project.team) teamIdsToCheck.push(project.team);
         if (project.teams && Array.isArray(project.teams)) {
-          project.teams.forEach((t) => teamIdsToCheck.push(t));
+          project.teams.forEach((t: any) => teamIdsToCheck.push(t));
         }
 
         if (teamIdsToCheck.length > 0) {
@@ -237,23 +332,15 @@ export const assignMemberToScopeService = async (
 
   // 2. Resolve and verify that the target member exists in this workspace
   const member = await resolveMember(workspaceId, data.memberId, data.userId);
-
-  const isSelf = member.userId.toString() === currentUserId.toString();
   const isCreator = scopeDoc?.createdBy?.toString() === currentUserId.toString();
 
-  // 3. Check management permission:
-  // If assigning someone else OR requesting a non-MEMBER role (e.g., HEAD/LEAD),
-  // MANAGE permission is strictly required to prevent self-escalation.
-  if (!isSelf || (role && role !== AssociationRoles.MEMBER)) {
-    await verifyScopePermission(currentUserId, workspaceId, scopeType, scopeId, "MANAGE");
-  }
+  // 3. Strictly require MANAGE permission on the target scope for all assignments
+  // (prevents workspace members from self-assigning into restricted projects/teams)
+  await verifyScopePermission(currentUserId, workspaceId, scopeType, scopeId, "MANAGE", scopeDoc);
 
   // 3b. For PROJECT scopes, check if the member is already part of any team under this project
   if (scopeType === AssociationScope.PROJECT) {
-    const project = await ProjectModel.findOne({
-      _id: scopeId,
-      workspace: workspaceId,
-    });
+    const project = scopeDoc;
 
     if (project) {
       const assignedTeamIds: mongoose.Types.ObjectId[] = [];
@@ -261,8 +348,8 @@ export const assignMemberToScopeService = async (
         assignedTeamIds.push(new mongoose.Types.ObjectId(project.team.toString()));
       }
       if (project.teams && Array.isArray(project.teams)) {
-        project.teams.forEach((t) => {
-          const id = (t as any)?._id || t;
+        project.teams.forEach((t: any) => {
+          const id = t?._id || t;
           if (id) assignedTeamIds.push(new mongoose.Types.ObjectId(id.toString()));
         });
       }

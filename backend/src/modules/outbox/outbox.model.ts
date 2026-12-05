@@ -67,7 +67,6 @@ const outboxEventSchema = new Schema<OutboxEventDocument>(
       type: String,
       enum: Object.values(OutboxStatus),
       default: OutboxStatus.PENDING,
-      index: true,
     },
     retryCount: {
       type: Number,
@@ -92,9 +91,18 @@ const outboxEventSchema = new Schema<OutboxEventDocument>(
   }
 );
 
-// High-speed compound index for finding pending events to dispatch
+// High-speed compound index for finding pending events to dispatch & reclaiming stale leases
 outboxEventSchema.index({ status: 1, scheduledFor: 1, retryCount: 1 });
+outboxEventSchema.index({ status: 1, updatedAt: 1 });
 outboxEventSchema.index({ createdAt: -1 });
+// Automatically expire published outbox events after 7 days to prevent unbounded collection growth
+outboxEventSchema.index(
+  { publishedAt: 1 },
+  {
+    expireAfterSeconds: 7 * 24 * 3600,
+    partialFilterExpression: { status: OutboxStatus.PUBLISHED },
+  }
+);
 
 const OutboxEventModel = mongoose.model<OutboxEventDocument>(
   "OutboxEvent",

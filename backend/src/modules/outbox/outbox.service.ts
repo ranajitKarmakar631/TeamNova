@@ -6,7 +6,7 @@ import OutboxEventModel, {
 } from "./outbox.model";
 import { v4 as uuidv4 } from "uuid";
 import { notificationQueue, NotificationJobData } from "../notification/notification.queue";
-import { getIO } from "../chats/socket/socket.instance";
+import { getSocketEmitter } from "../chats/socket/socket.instance";
 import { logger } from "../../common/utils/logger";
 
 export interface CreateOutboxEventParams {
@@ -50,80 +50,106 @@ export async function insertOutboxEvent(
  * Dispatches pending outbox events to BullMQ and Socket.IO.
  * Guarantees idempotent queuing with deterministic job IDs.
  */
+const OUTBOX_STALE_LOCK_MS = 60_000;
+const OUTBOX_CONCURRENCY = 5;
+
+async function processSingleOutboxEvent(
+  event: OutboxEventDocument,
+  now: Date
+): Promise<boolean> {
+  const staleBefore = new Date(now.getTime() - OUTBOX_STALE_LOCK_MS);
+
+  // Atomically claim PENDING events or reclaim stale PROCESSING events after worker crash
+  const claimed = await OutboxEventModel.findOneAndUpdate(
+    {
+      _id: event._id,
+      $or: [
+        { status: OutboxStatus.PENDING },
+        { status: OutboxStatus.PROCESSING, updatedAt: { $lte: staleBefore } },
+      ],
+    },
+    {
+      $set: { status: OutboxStatus.PROCESSING },
+    },
+    { new: true }
+  );
+
+  if (!claimed) {
+    return false;
+  }
+
+  try {
+    if (claimed.eventType === OutboxEventType.COMMENT_CREATED) {
+      await processCommentCreatedEvent(claimed);
+    } else if (claimed.eventType === OutboxEventType.COMMENT_UPDATED) {
+      await processCommentUpdatedEvent(claimed);
+    } else if (claimed.eventType === OutboxEventType.COMMENT_DELETED) {
+      await processCommentDeletedEvent(claimed);
+    } else if (claimed.eventType === OutboxEventType.COMMENT_REACTION) {
+      await processCommentReactionEvent(claimed);
+    }
+
+    await OutboxEventModel.findByIdAndUpdate(claimed._id, {
+      $set: {
+        status: OutboxStatus.PUBLISHED,
+        publishedAt: new Date(),
+        lastError: null,
+      },
+    });
+
+    return true;
+  } catch (err: any) {
+    const nextRetryCount = claimed.retryCount + 1;
+    const backoffMs = Math.min(60000, 1000 * Math.pow(2, nextRetryCount));
+    const isFailed = nextRetryCount >= 5;
+
+    logger.warn("[Outbox] Dispatch error for event " + claimed.eventId, {
+      error: err.message,
+      retryCount: nextRetryCount,
+    });
+
+    await OutboxEventModel.findByIdAndUpdate(claimed._id, {
+      $set: {
+        status: isFailed ? OutboxStatus.FAILED : OutboxStatus.PENDING,
+        retryCount: nextRetryCount,
+        lastError: err.message || "Unknown dispatch error",
+        scheduledFor: new Date(Date.now() + backoffMs),
+      },
+    });
+    return false;
+  }
+}
+
 export async function dispatchOutboxEvents(batchSize = 25): Promise<number> {
   const now = new Date();
+  const staleBefore = new Date(now.getTime() - OUTBOX_STALE_LOCK_MS);
 
-  // Find candidate events
-  const pendingEvents = await OutboxEventModel.find({
-    status: OutboxStatus.PENDING,
-    scheduledFor: { $lte: now },
+  // Find pending events or stale PROCESSING events left by a crashed worker
+  const candidateEvents = await OutboxEventModel.find({
+    $or: [
+      { status: OutboxStatus.PENDING, scheduledFor: { $lte: now } },
+      { status: OutboxStatus.PROCESSING, updatedAt: { $lte: staleBefore } },
+    ],
   })
     .sort({ scheduledFor: 1, _id: 1 })
     .limit(batchSize)
     .lean();
 
-  if (!pendingEvents.length) {
+  if (!candidateEvents.length) {
     return 0;
   }
 
   let dispatchedCount = 0;
 
-  for (const event of pendingEvents) {
-    // Atomically claim the event to prevent concurrent dispatcher racing
-    const claimed = await OutboxEventModel.findOneAndUpdate(
-      {
-        _id: event._id,
-        status: OutboxStatus.PENDING,
-      },
-      {
-        $set: { status: OutboxStatus.PROCESSING },
-      },
-      { new: true }
+  for (let i = 0; i < candidateEvents.length; i += OUTBOX_CONCURRENCY) {
+    const chunk = candidateEvents.slice(i, i + OUTBOX_CONCURRENCY);
+    const results = await Promise.allSettled(
+      chunk.map((event) => processSingleOutboxEvent(event as OutboxEventDocument, now))
     );
-
-    if (!claimed) {
-      continue;
-    }
-
-    try {
-      if (claimed.eventType === OutboxEventType.COMMENT_CREATED) {
-        await processCommentCreatedEvent(claimed);
-      } else if (claimed.eventType === OutboxEventType.COMMENT_UPDATED) {
-        await processCommentUpdatedEvent(claimed);
-      } else if (claimed.eventType === OutboxEventType.COMMENT_DELETED) {
-        await processCommentDeletedEvent(claimed);
-      } else if (claimed.eventType === OutboxEventType.COMMENT_REACTION) {
-        await processCommentReactionEvent(claimed);
+    for (const r of results) {
+      if (r.status === "fulfilled" && r.value) {
+        dispatchedCount++;
       }
-
-      // Mark published successfully
-      await OutboxEventModel.findByIdAndUpdate(claimed._id, {
-        $set: {
-          status: OutboxStatus.PUBLISHED,
-          publishedAt: new Date(),
-          lastError: null,
-        },
-      });
-
-      dispatchedCount++;
-    } catch (err: any) {
-      const nextRetryCount = claimed.retryCount + 1;
-      const backoffMs = Math.min(60000, 1000 * Math.pow(2, nextRetryCount));
-      const isFailed = nextRetryCount >= 5;
-
-      logger.warn("[Outbox] Dispatch error for event " + claimed.eventId, {
-        error: err.message,
-        retryCount: nextRetryCount,
-      });
-
-      await OutboxEventModel.findByIdAndUpdate(claimed._id, {
-        $set: {
-          status: isFailed ? OutboxStatus.FAILED : OutboxStatus.PENDING,
-          retryCount: nextRetryCount,
-          lastError: err.message || "Unknown dispatch error",
-          scheduledFor: new Date(Date.now() + backoffMs),
-        },
-      });
     }
   }
 
@@ -155,27 +181,26 @@ async function processCommentCreatedEvent(event: OutboxEventDocument): Promise<v
     }
   }
 
-  // 2. Broadcast live Socket.IO event strictly to the task room
+  // 2. Broadcast live Socket.IO event strictly to the task room (works in both API and worker processes)
   try {
-    const io = getIO();
+    const emitter = getSocketEmitter();
     if (taskId) {
-      io.to(`task:${taskId}`).emit("comment:created", { comment, taskId, workspaceId });
+      emitter.to(`task:${taskId}`).emit("comment:created", { comment, taskId, workspaceId });
     }
   } catch (socketErr: any) {
-    // Socket emit is best-effort for live clients; REST and notifications are source of truth
-    logger.debug("[Outbox] Socket emit notice: " + socketErr.message);
+    logger.warn("outbox_socket_emit_failed", { eventType: "comment:created", error: socketErr.message });
   }
 }
 
 async function processCommentUpdatedEvent(event: OutboxEventDocument): Promise<void> {
   const { comment, taskId, workspaceId } = event.payload;
   try {
-    const io = getIO();
+    const emitter = getSocketEmitter();
     if (taskId) {
-      io.to(`task:${taskId}`).emit("comment:updated", { comment, taskId, workspaceId });
+      emitter.to(`task:${taskId}`).emit("comment:updated", { comment, taskId, workspaceId });
     }
   } catch (err: any) {
-    logger.debug("[Outbox] Socket emit notice: " + err.message);
+    logger.warn("outbox_socket_emit_failed", { eventType: "comment:updated", error: err.message });
   }
 }
 
@@ -185,12 +210,12 @@ async function processCommentUpdatedEvent(event: OutboxEventDocument): Promise<v
 async function processCommentDeletedEvent(event: OutboxEventDocument): Promise<void> {
   const { commentId, taskId, workspaceId } = event.payload;
   try {
-    const io = getIO();
+    const emitter = getSocketEmitter();
     if (taskId) {
-      io.to(`task:${taskId}`).emit("comment:deleted", { commentId, taskId, workspaceId });
+      emitter.to(`task:${taskId}`).emit("comment:deleted", { commentId, taskId, workspaceId });
     }
   } catch (err: any) {
-    logger.debug("[Outbox] Socket emit notice: " + err.message);
+    logger.warn("outbox_socket_emit_failed", { eventType: "comment:deleted", error: err.message });
   }
 }
 
@@ -200,9 +225,9 @@ async function processCommentDeletedEvent(event: OutboxEventDocument): Promise<v
 async function processCommentReactionEvent(event: OutboxEventDocument): Promise<void> {
   const { commentId, taskId, workspaceId, reactions, emoji, action, userId } = event.payload;
   try {
-    const io = getIO();
+    const emitter = getSocketEmitter();
     if (taskId) {
-      io.to(`task:${taskId}`).emit("comment:reaction", {
+      emitter.to(`task:${taskId}`).emit("comment:reaction", {
         commentId,
         taskId,
         workspaceId,
@@ -213,6 +238,6 @@ async function processCommentReactionEvent(event: OutboxEventDocument): Promise<
       });
     }
   } catch (err: any) {
-    logger.debug("[Outbox] Socket emit notice: " + err.message);
+    logger.warn("outbox_socket_emit_failed", { eventType: "comment:reaction", error: err.message });
   }
 }

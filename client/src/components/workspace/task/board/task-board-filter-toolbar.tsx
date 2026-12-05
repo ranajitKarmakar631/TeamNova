@@ -150,7 +150,7 @@ export const TaskBoardFilterToolbar: React.FC<TaskBoardFilterToolbarProps> = ({
               placeholder="Search tasks, codes or tags..."
               value={searchValue}
               onChange={(e) => setSearchValue(e.target.value)}
-              className="h-8.5 pl-8.5 pr-7 text-xs bg-card border-border/80 rounded-xl"
+              className="h-9 pl-9 pr-7 text-xs bg-card border-border/80 rounded-xl"
             />
             {searchValue && (
               <button
